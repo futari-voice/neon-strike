@@ -16,6 +16,7 @@ Settings="*res://scripts/settings.gd"
 Music="*res://scripts/music.gd"
 Net="*res://scripts/net.gd"
 Profile="*res://scripts/profile.gd"
+Updater="*res://scripts/updater.gd"
 
 [display]
 
