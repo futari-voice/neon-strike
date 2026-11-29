@@ -2,8 +2,12 @@ class_name Game
 extends Node3D
 ## 試合：マップ・光と影・チーム・点数
 
-const SCORE_LIMIT := 50
-const MATCH_TIME := 480.0
+const MODES := {
+	"2v2": {"name": "2v2", "team": 2, "limit": 15, "time": 300.0, "ranked": false},
+	"5v5": {"name": "5v5", "team": 5, "limit": 50, "time": 480.0, "ranked": false},
+	"rank2": {"name": "ランク 2v2", "team": 2, "limit": 15, "time": 300.0, "ranked": true},
+	"rank5": {"name": "ランク 5v5", "team": 5, "limit": 50, "time": 480.0, "ranked": true},
+}
 const BLUE_BOTS := [["ブルー1", "rifle"], ["ブルー2", "rusher"], ["ブルー3", "sniper"], ["ブルー4", "rifle"]]
 const RED_BOTS := [["レッド1", "rifle"], ["レッド2", "rusher"], ["レッド3", "sniper"], ["レッド4", "rifle"], ["レッド5", "rusher"]]
 const BRIGHT := [1.0, 1.3, 1.6]
@@ -13,7 +17,14 @@ var hud: HUD
 var player: Player
 var running := false
 var score := {"blue": 0, "red": 0}
-var time_left := MATCH_TIME
+var mode := "5v5"
+var cfg: Dictionary = MODES["5v5"]
+var score_limit := 50
+var team_size := 5
+var bot_difficulty := 1
+var my_kills := 0
+var my_heads := 0
+var time_left := 480.0
 var goal_points: Array = []
 var cover_points: Array = []
 var sniper_spots := {"blue": [Vector3(-40, 0, 17), Vector3(-40, 0, -17), Vector3(-41, 0, 3)],
@@ -44,6 +55,15 @@ func _ready() -> void:
 	if online:
 		player_team = Net.my_team()
 		is_host = Net.is_host()
+		mode = Net.mode_of(Net.room_id)
+	if not MODES.has(mode):
+		mode = "5v5"
+	cfg = MODES[mode]
+	score_limit = cfg["limit"]
+	team_size = cfg["team"]
+	time_left = cfg["time"]
+	# ランクでは、ランクが上がるほど てきのボットが強くなる
+	bot_difficulty = Profile.ranked_difficulty(mode) if cfg["ranked"] else Settings.difficulty
 	_build_environment()
 	_build_map()
 	_build_nav()
@@ -71,10 +91,10 @@ func _ready() -> void:
 		hud.countdown("GO!")
 		Sfx.play(hud, "go")
 		Music.play("bgm_battle", 0.3)
-		hud.center_msg("オンライン対戦！ 先に%d人たおしたチームの勝ち" % SCORE_LIMIT, 3.5)
+		hud.center_msg("オンライン %s！ 先に%d人たおしたチームの勝ち" % [cfg["name"], score_limit], 3.5)
 	else:
 		_sync_bots()
-		hud.center_msg("先に%d人たおしたチームの勝ち！" % SCORE_LIMIT, 3.5)
+		hud.center_msg("%s！ 先に%d人たおしたチームの勝ち" % [cfg["name"], score_limit], 3.5)
 		_countdown()
 
 
@@ -110,7 +130,7 @@ func _sync_bots() -> void:
 		humans[avatars[id].team] += 1
 	for t in ["blue", "red"]:
 		var have: Array = real_bots().filter(func(b): return b.team == t)
-		var want := maxi(0, 5 - humans[t])
+		var want := maxi(0, team_size - humans[t])
 		while have.size() > want:
 			var b: Bot = have.pop_back()
 			if b.laser:
@@ -163,8 +183,12 @@ func make_noise(team: String, pos: Vector3) -> void:
 
 
 func spawn_point(team: String) -> Vector3:
-	var x := -38.0 if team == "blue" else 38.0
-	return Vector3(x + randf_range(-3.0, 3.0), 0.2, randf_range(-8.0, 8.0))
+	var sx := -1.0 if team == "blue" else 1.0
+	if team_size <= 2:
+		# 2v2 は少し近くから始めて、すぐ会えるようにする
+		var z: float = [-17.0, -2.5, 2.5, 17.0].pick_random()
+		return Vector3(sx * 28.0 + randf_range(-1.5, 1.5), 0.2, z + randf_range(-1.0, 1.0))
+	return Vector3(sx * 38.0 + randf_range(-3.0, 3.0), 0.2, randf_range(-8.0, 8.0))
 
 
 func respawn(a: Node) -> void:
@@ -217,6 +241,15 @@ func _apply_kill(info: Dictionary, by_me: bool, me_victim: bool) -> void:
 	if by_me:
 		hud.center_msg("たおした！" + ("  ヘッドショット！" if info["h"] else ""), 1.2)
 		Sfx.play(hud, "kill", 1.0, -2.0)
+		my_kills += 1
+		if info["h"]:
+			my_heads += 1
+		var wid := "AR_Rifle"
+		for w in Player.WEAPONS:
+			if w["name"] == info["w"]:
+				wid = w["id"]
+		for q in Profile.note_kill(wid, info["h"]):
+			hud.quest_done(q)
 	if me_victim:
 		Sfx.play(hud, "death")
 		hud.show_death(info["k"])
@@ -224,7 +257,7 @@ func _apply_kill(info: Dictionary, by_me: bool, me_victim: bool) -> void:
 			if running and is_instance_valid(player):
 				respawn(player)
 				hud.hide_death())
-	if (not online or is_host) and score[kteam] >= SCORE_LIMIT:
+	if (not online or is_host) and score[kteam] >= score_limit:
 		end_match()
 
 
@@ -388,18 +421,24 @@ func _end_local() -> void:
 		return
 	running = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	hud.show_end(score[player_team], score["red" if player_team == "blue" else "blue"])
-	var win: bool = score[player_team] >= score["red" if player_team == "blue" else "blue"]
-	Music.jingle("jingle_win" if win else "jingle_lose")
+	var mine: int = score[player_team]
+	var theirs: int = score["red" if player_team == "blue" else "blue"]
+	var result := "win" if mine > theirs else ("draw" if mine == theirs else "lose")
+	var rewards := Profile.finish_match(mode, result, my_kills, my_heads)
+	hud.show_end(mine, theirs, rewards)
+	Music.jingle("jingle_win" if mine >= theirs else "jingle_lose")
 
 
 func back_to_menu() -> void:
 	get_tree().paused = false
+	if running and cfg["ranked"]:
+		# ランクのとちゅうでぬけると負けになる
+		running = false
+		Profile.finish_match(mode, "leave", my_kills, my_heads)
+	running = false
 	if online:
 		Net.leave_room()
-		main.show_menu(true)
-	else:
-		main.show_menu()
+	main.show_menu()
 
 
 # ------------------------------------------------------------

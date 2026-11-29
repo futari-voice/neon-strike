@@ -106,8 +106,19 @@ func remove_friend(id: String) -> void:
 	send_hub({"t": "friend_remove", "id": id})
 
 
-func quick_match() -> void:
-	send_hub({"t": "quick_match"})
+const MODE_CODES := {"2v2": "a", "5v5": "b", "rank2": "c", "rank5": "d"}
+
+
+func quick_match(mode := "5v5") -> void:
+	send_hub({"t": "quick_match", "mode": mode})
+
+
+func mode_of(room: String) -> String:
+	# 部屋のIDの1文字目でモードがわかる
+	for m in MODE_CODES:
+		if room.begins_with(MODE_CODES[m]):
+			return m
+	return "5v5"
 
 
 func invite(id: String) -> void:

@@ -77,10 +77,10 @@ func setup(g: Node, t: String, nm: String, r: String) -> void:
 	display_name = nm
 	role = r
 	R = ROLE_DATA[role]
-	D = DIFF[clampi(Settings.difficulty, 0, 2)]
-	if team == "blue":
+	D = DIFF[clampi(int(game.bot_difficulty), 0, 2)]
+	if team == game.player_team:
 		D = DIFF[1]  # 味方はいつも「ふつう」
-	skin = Settings.SKINS.pick_random() if team == "red" else "Default"
+	skin = Settings.SKINS.pick_random() if team != game.player_team else "Default"
 	add_to_group("actor")
 	add_to_group("bot")
 	col = CollisionShape3D.new()

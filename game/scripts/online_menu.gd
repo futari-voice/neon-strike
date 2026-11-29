@@ -1,6 +1,6 @@
 class_name OnlineMenu
 extends Control
-## オンラインの画面：名前・フレンドコード・クイックマッチ・フレンド
+## フレンドの画面：名前・フレンドコード・フレンド（クイックマッチはロビーのスタートから）
 
 var menu: Node
 var status_label: Label
@@ -9,8 +9,6 @@ var code_label: Label
 var add_edit: LineEdit
 var list_box: VBoxContainer
 var msg_label: Label
-var match_btn: Button
-var searching := false
 
 
 func _ready() -> void:
@@ -42,12 +40,12 @@ func _ready() -> void:
 	root.add_theme_constant_override("separation", 24)
 	panel.add_child(root)
 
-	# 左：自分・クイックマッチ
+	# 左：自分
 	var left := VBoxContainer.new()
 	left.custom_minimum_size = Vector2(440, 0)
 	left.add_theme_constant_override("separation", 10)
 	root.add_child(left)
-	var title := _label("オンライン", 40, Color(0.0, 0.92, 1.0), Settings.font_head)
+	var title := _label("フレンド・オンライン", 36, Color(0.0, 0.92, 1.0), Settings.font_head)
 	left.add_child(title)
 	status_label = _label("", 18, Color(0.7, 0.8, 0.9))
 	left.add_child(status_label)
@@ -64,10 +62,10 @@ func _ready() -> void:
 	left.add_child(_label("あなたのフレンドコード", 18, Color(0.8, 0.85, 0.95)))
 	code_label = _label("------", 44, Color(1.0, 0.85, 0.3), Settings.font_num)
 	left.add_child(code_label)
-	match_btn = _btn("▶  クイックマッチ（野良）", func(): _quick_match(), Vector2(440, 76))
-	match_btn.add_theme_font_override("font", Settings.font_head)
-	match_btn.add_theme_font_size_override("font_size", 28)
-	left.add_child(match_btn)
+	var tip := _label("野良の人と遊ぶときは、ロビーで「あいて：オンライン」をえらんで スタート！", 17, Color(0.75, 0.85, 0.95))
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip.custom_minimum_size = Vector2(440, 0)
+	left.add_child(tip)
 	msg_label = _label("", 18, Color(1.0, 0.85, 0.4))
 	msg_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	msg_label.custom_minimum_size = Vector2(440, 50)
@@ -103,13 +101,12 @@ func _ready() -> void:
 	Net.hub_changed.connect(_refresh)
 	Net.friends_changed.connect(_refresh)
 	Net.info_received.connect(_on_info)
-	Net.matched.connect(_on_matched)
 	Net.connect_hub()
 	_refresh()
 
 
 func _exit_tree() -> void:
-	for pair in [[Net.hub_changed, _refresh], [Net.friends_changed, _refresh], [Net.info_received, _on_info], [Net.matched, _on_matched]]:
+	for pair in [[Net.hub_changed, _refresh], [Net.friends_changed, _refresh], [Net.info_received, _on_info]]:
 		if pair[0].is_connected(pair[1]):
 			pair[0].disconnect(pair[1])
 
@@ -132,21 +129,6 @@ func _btn(t: String, cb: Callable, sz := Vector2(0, 44)) -> Button:
 	b.pressed.connect(func(): Sfx.play(self, "ui_click"))
 	b.pressed.connect(cb)
 	return b
-
-
-func _quick_match() -> void:
-	if Net.hub_state != "online":
-		msg_label.text = "まだサーバーにつながっていません"
-		return
-	searching = true
-	msg_label.text = "対戦相手をさがしています…"
-	Net.quick_match()
-
-
-func _on_matched(room: String) -> void:
-	if searching:
-		searching = false
-		menu.main.start_online(room)
 
 
 func _on_info(msg: String, extra: String) -> void:

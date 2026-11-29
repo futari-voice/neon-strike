@@ -25,6 +25,8 @@ var pause_panel: Control
 var end_panel: Control
 var end_title: Label
 var end_score: Label
+var end_rewards: RichTextLabel
+var quest_toast: Label
 
 var hurt_amount := 0.0
 var center_t := 0.0
@@ -157,22 +159,66 @@ void fragment() {
 	var pv := _menu_box(pause_panel, "ポーズ" if not game.online else "メニュー")
 	pause_box = pv
 	pv.add_child(_button("つづける", toggle_pause))
-	pv.add_child(_button("タイトルへもどる", func(): game.back_to_menu()))
+	pv.add_child(_button("ロビーへもどる", func(): game.back_to_menu()))
+	if game.cfg["ranked"]:
+		var warn := _label("ランクのとちゅうでぬけると「負け」になるよ", 20, Color(1.0, 0.6, 0.4))
+		warn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pv.add_child(warn)
 	pause_panel.visible = false
 
 	end_panel = _panel()
-	var ev := _menu_box(end_panel, "")
-	end_title = ev.get_child(0)
+	var ev := VBoxContainer.new()
+	ev.anchor_left = 0.5
+	ev.anchor_right = 0.5
+	ev.anchor_top = 0.5
+	ev.anchor_bottom = 0.5
+	ev.offset_left = -330
+	ev.offset_right = 330
+	ev.offset_top = -300
+	ev.offset_bottom = 300
+	ev.alignment = BoxContainer.ALIGNMENT_CENTER
+	ev.add_theme_constant_override("separation", 12)
+	end_panel.add_child(ev)
+	end_title = _label("", 60, Color(0.0, 0.9, 1.0), Settings.font_head)
+	end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ev.add_child(end_title)
 	end_score = _label("", 34, Color.WHITE, Settings.font_num)
 	end_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ev.add_child(end_score)
-	ev.add_child(_button("もう一回" if not game.online else "オンラインメニューへ", func():
-		if game.online:
-			game.back_to_menu()
-		else:
-			game.main.start_game()))
-	ev.add_child(_button("タイトルへもどる", func(): game.back_to_menu()))
+	end_rewards = RichTextLabel.new()
+	end_rewards.bbcode_enabled = true
+	end_rewards.fit_content = true
+	end_rewards.scroll_active = false
+	end_rewards.custom_minimum_size = Vector2(660, 0)
+	end_rewards.add_theme_font_override("normal_font", Settings.font_ui)
+	end_rewards.add_theme_font_size_override("normal_font_size", 24)
+	end_rewards.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	end_rewards.add_theme_constant_override("outline_size", 6)
+	end_rewards.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ev.add_child(end_rewards)
+	var eh := HBoxContainer.new()
+	eh.alignment = BoxContainer.ALIGNMENT_CENTER
+	eh.add_theme_constant_override("separation", 16)
+	ev.add_child(eh)
+	if not game.online:
+		var again := _button("もう一回", func(): game.main.start_game(game.mode))
+		again.custom_minimum_size = Vector2(300, 66)
+		eh.add_child(again)
+	var lobby := _button("ロビーへもどる", func(): game.back_to_menu())
+	lobby.custom_minimum_size = Vector2(300, 66)
+	eh.add_child(lobby)
 	end_panel.visible = false
+
+	quest_toast = _label("", 26, Color(1.0, 0.85, 0.3), Settings.font_head)
+	quest_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	quest_toast.anchor_left = 0.5
+	quest_toast.anchor_right = 0.5
+	quest_toast.offset_left = -500
+	quest_toast.offset_right = 500
+	quest_toast.offset_top = 96
+	quest_toast.offset_bottom = 136
+	quest_toast.modulate.a = 0.0
+	root.add_child(quest_toast)
 
 	if Settings.is_mobile:
 		# スマホ：右下はボタンがあるので、弾の数は左下へ
@@ -407,10 +453,39 @@ func hide_death() -> void:
 	touch.visible = touch_enabled
 
 
-func show_end(mine: int, theirs: int) -> void:
+func quest_done(text: String) -> void:
+	quest_toast.text = "クエストクリア！  " + text
+	Sfx.play(self, "ui_select")
+	var tw := quest_toast.create_tween()
+	tw.tween_property(quest_toast, "modulate:a", 1.0, 0.2)
+	tw.tween_interval(3.0)
+	tw.tween_property(quest_toast, "modulate:a", 0.0, 0.6)
+
+
+func show_end(mine: int, theirs: int, rw := {}) -> void:
 	end_title.text = "勝利！" if mine > theirs else ("引き分け" if mine == theirs else "負け…")
 	end_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3) if mine > theirs else Color(0.8, 0.85, 1.0))
 	end_score.text = "みかた %d  -  %d てき" % [mine, theirs]
+	var t := "[center]"
+	if rw.has("rank_after"):
+		var a: Dictionary = rw["rank_after"]
+		var d: int = rw["rp_delta"]
+		t += "[font_size=30][color=#%s]%s[/color][/font_size]   [color=#%s]%s%d RP[/color]\n" % [
+			(a["color"] as Color).to_html(false), a["name"], "66ff99" if d >= 0 else "ff7766", "+" if d >= 0 else "", d]
+		if a["tier"] > rw["rank_before"]["tier"]:
+			t += "[color=#ffd84d]ランクアップ！[/color]\n"
+		elif a["tier"] < rw["rank_before"]["tier"]:
+			t += "[color=#ff8866]ランクダウン…[/color]\n"
+	if rw.has("xp"):
+		t += "[color=#7fe8ff]+%d XP[/color]   レベル %d\n" % [rw["xp"], rw["level"]]
+		if rw["levels"] > 0:
+			t += "[color=#ffd84d]レベルアップ！  カギ +%d[/color]\n" % rw["keys"]
+	var qs: Array = rw.get("quests", [])
+	for q in qs:
+		t += "[color=#ffd84d]クエストクリア：%s[/color]\n" % q
+	if Profile.claimable() > 0:
+		t += "[color=#ffb3e0]ロビーでクエストのごほうびをうけとろう！[/color]\n"
+	end_rewards.text = t + "[/center]"
 	end_panel.visible = true
 	death_panel.visible = false
 	touch.visible = false

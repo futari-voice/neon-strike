@@ -43,7 +43,7 @@ func start_online(room: String) -> void:
 		Net.leave_room()
 		loading.queue_free()
 		loading = null
-		show_menu(true)
+		show_menu()
 		return
 	var g := Game.new()
 	g.main = self
@@ -73,7 +73,7 @@ func _show_loading(text: String) -> void:
 	add_child(loading)
 
 
-func start_game() -> void:
+func start_game(mode := "5v5") -> void:
 	_clear()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	loading = CanvasLayer.new()
@@ -95,6 +95,7 @@ func start_game() -> void:
 	await get_tree().process_frame
 	var g := Game.new()
 	g.main = self
+	g.mode = mode
 	current = g
 	add_child(g)
 	loading.queue_free()
