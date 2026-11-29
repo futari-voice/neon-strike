@@ -1,0 +1,5 @@
+game/.godot/
+server/node_modules/
+server/.wrangler/
+out/
+*.keystore
