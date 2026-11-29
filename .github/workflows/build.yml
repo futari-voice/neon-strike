@@ -1,0 +1,140 @@
+# Neon Strike を自動で作る
+#  1. サーバーを Cloudflare に置く（CLOUDFLARE_API_TOKEN と CLOUDFLARE_ACCOUNT_ID があるとき）
+#  2. Windows の .exe と Android の .apk を作る
+#  3. 「Releases」にファイルを置く（ここからダウンロードできる）
+name: Build Neon Strike
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.5.1"
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      HAS_CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: サーバーを Cloudflare に置く
+        id: deploy
+        if: env.HAS_CF == 'true'
+        working-directory: server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npm ci
+          npx wrangler deploy 2>&1 | tee deploy.log
+          URL=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' deploy.log | head -1)
+          echo "サーバーのURL: $URL"
+          echo "url=${URL/https:/wss:}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Godot を入れる
+        run: |
+          V=${GODOT_VERSION}-stable
+          wget -q https://github.com/godotengine/godot/releases/download/$V/Godot_v${V}_linux.x86_64.zip
+          unzip -q Godot_v${V}_linux.x86_64.zip
+          sudo mv Godot_v${V}_linux.x86_64 /usr/local/bin/godot
+          wget -q https://github.com/godotengine/godot/releases/download/$V/Godot_v${V}_export_templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates /tmp/tpl
+          unzip -q Godot_v${V}_export_templates.tpz -d /tmp/tpl
+          mv /tmp/tpl/templates ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          rm -f *.zip *.tpz
+
+      - name: サーバーのURLを書きこむ
+        run: |
+          URL="${{ needs.server.outputs.url }}"
+          if [ -z "$URL" ]; then URL="${{ vars.SERVER_URL }}"; fi
+          echo "サーバー: $URL"
+          printf '[net]\nurl="%s"\n' "$URL" > game/config/server.cfg
+
+      - name: アプリの署名キーを用意
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
+          else
+            echo "（署名キーが登録されていないので、今回だけのキーを作ります）"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.keystore" -storepass neonstrike -keypass neonstrike \
+              -alias neonstrike -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Neon Strike,O=NeonStrike,C=JP"
+            echo "KS_PASS=neonstrike" >> "$GITHUB_ENV"
+          fi
+          echo "KS_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Godot の設定（Android SDK の場所）
+        run: |
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.5.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_SDK_ROOT"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+          sed -i 's/^          //' ~/.config/godot/editor_settings-4.5.tres
+          cat ~/.config/godot/editor_settings-4.5.tres
+
+      - name: 素材の読みこみ
+        working-directory: game
+        run: godot --headless --import || true
+
+      - name: Windows 版（.exe）を作る
+        working-directory: game
+        run: |
+          mkdir -p ../out
+          godot --headless --export-release "Windows Desktop" ../out/NeonStrike.exe
+          ls -la ../out
+
+      - name: Android 版（.apk）を作る
+        working-directory: game
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ env.KS_PATH }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: neonstrike
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ env.KS_PASS }}
+        run: |
+          godot --headless --export-release "Android" ../out/NeonStrike.apk
+          ls -la ../out
+          test -f ../out/NeonStrike.apk
+
+      - name: できたファイルを保存
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeonStrike
+          path: out/
+
+      - name: Releases に置く
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Neon Strike ビルド ${{ github.run_number }}
+          body: |
+            Windows: NeonStrike.exe ／ Android: NeonStrike.apk
+          files: |
+            out/NeonStrike.exe
+            out/NeonStrike.apk
