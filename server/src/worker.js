@@ -4,6 +4,12 @@
 import { DurableObject } from "cloudflare:workers";
 
 const MAX_HUMANS = 10;
+// 部屋のIDの1文字目 = モード（a: 2v2 / b: 5v5 / c: ランク2v2 / d: ランク5v5）
+const MODE_CODES = { "2v2": "a", "5v5": "b", rank2: "c", rank5: "d" };
+function capacityOf(roomId) {
+  const c = String(roomId || "")[0];
+  return c === "a" || c === "c" ? 4 : MAX_HUMANS;
+}
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MAX_MSG = 8192;
 
@@ -169,15 +175,18 @@ export class Hub extends DurableObject {
       }
       case "quick_match": {
         const now = Date.now();
+        const code = MODE_CODES[String(m.mode || "5v5")] || "b";
+        const cap = capacityOf(code);
+        // 同じモードで、まだ空きがあって、始まったばかりの部屋をさがす
         let row = this.sql.exec(
-          `SELECT id, humans FROM rooms WHERE humans < ? AND updated > ? AND created > ? ORDER BY humans DESC LIMIT 1`,
-          MAX_HUMANS, now - 90_000, now - 6 * 60_000).toArray()[0];
+          `SELECT id, humans FROM rooms WHERE substr(id, 1, 1) = ? AND humans < ? AND updated > ? AND created > ? ORDER BY humans DESC LIMIT 1`,
+          code, cap, now - 90_000, now - 6 * 60_000).toArray()[0];
         let id;
         if (row) {
           id = row.id;
           this.sql.exec(`UPDATE rooms SET humans = humans + 1, updated = ? WHERE id = ?`, now, id);
         } else {
-          id = randomString(CODE_CHARS, 10);
+          id = code + randomString(CODE_CHARS, 9);
           this.sql.exec(`INSERT INTO rooms(id, humans, created, updated) VALUES(?, 1, ?, ?)`, id, now, now);
         }
         this.send(ws, { t: "match", room: id });
@@ -266,7 +275,7 @@ export class Room extends DurableObject {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
-    if (members.length >= MAX_HUMANS) {
+    if (members.length >= capacityOf(roomId)) {
       server.serializeAttachment({ gone: true });
       server.send(JSON.stringify({ t: "full" }));
       server.close(1000, "full");
