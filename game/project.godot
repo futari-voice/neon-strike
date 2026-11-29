@@ -15,6 +15,7 @@ boot_splash/show_image=false
 Settings="*res://scripts/settings.gd"
 Music="*res://scripts/music.gd"
 Net="*res://scripts/net.gd"
+Profile="*res://scripts/profile.gd"
 
 [display]
 
