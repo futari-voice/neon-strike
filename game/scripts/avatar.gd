@@ -154,7 +154,7 @@ func apply_state(pos: Vector3, yaw: float, crouch: bool, is_alive: bool, new_hp:
 func _set_alive(v: bool) -> void:
 	alive = v
 	collision_layer = 1 if v else 0
-	tag.visible = v
+	tag.visible = v and not (is_bot and team != game.player_team)
 	if v:
 		model.rotation = Vector3.ZERO
 		model.visible = true
@@ -215,6 +215,12 @@ func _physics_process(delta: float) -> void:
 	# 名前と体力バー
 	var near: bool = game.player != null and global_position.distance_to(game.player.global_position) < 30.0
 	var ally: bool = team == game.player_team
+	if is_bot and not ally:
+		# てきのボットの上には なにも出さない（名前・マーク・体力バー）
+		tag.visible = false
+		bar_bg.visible = false
+		bar_fg.visible = false
+		return
 	tag.visible = alive and (ally or spotted_t > 0.0 or near)
 	if not ally:
 		tag.text = "▼ " + display_name if spotted_t > 0.0 else display_name

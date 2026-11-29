@@ -176,7 +176,7 @@ func respawn_at(pos: Vector3, yaw: float) -> void:
 	model.rotation = Vector3.ZERO
 	model.position = Vector3.ZERO
 	model.visible = true
-	tag.visible = true
+	tag.visible = team == game.player_team
 	ammo = R["mag"]
 	reloading = 0.0
 	_set_crouch(false)
@@ -586,10 +586,14 @@ func _update_bar() -> void:
 		return
 	var near: bool = game.player != null and global_position.distance_to(game.player.global_position) < 30.0
 	var ally: bool = team == game.player_team
-	tag.visible = alive and (ally or spotted_t > 0.0 or near)
 	if not ally:
-		tag.text = "▼ " + display_name if spotted_t > 0.0 else display_name
-	var show_bar: bool = alive and near and (hp < 99.0 or ally)
+		# てきのボットの上には なにも出さない（名前・マーク・体力バー）
+		tag.visible = false
+		bar_bg.visible = false
+		bar_fg.visible = false
+		return
+	tag.visible = alive
+	var show_bar: bool = alive and near
 	bar_bg.visible = show_bar
 	bar_fg.visible = show_bar
 	bar_fg.scale.x = maxf(0.001, hp / 100.0)
