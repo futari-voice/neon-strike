@@ -60,7 +60,7 @@ func setup(g: Node) -> void:
 	add_child(cs)
 	floor_snap_length = 0.3
 	# 自分の体（影だけ見える）
-	shadow_body = load("res://assets/Bot.fbx").instantiate()
+	shadow_body = Chars.make(Settings.character)
 	Mats.apply_bot(shadow_body, team)
 	for mi in shadow_body.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
@@ -102,6 +102,7 @@ func setup(g: Node) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.layers = 3
 		holder.add_child(m)
+		Hold.fp_arms(m, Settings.character, team, w["id"])
 		m.visible = false
 		models.append(m)
 		ammo.append(w["mag"])

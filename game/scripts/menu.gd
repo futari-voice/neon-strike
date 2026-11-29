@@ -12,7 +12,8 @@ const PINK := Color(1.0, 0.3, 0.75)
 const GOLD := Color(1.0, 0.82, 0.3)
 
 static var sel_mode := "5v5"
-static var vs_online := -1   # 0 = ボットと / 1 = オンライン（-1 = まだ決めていない）
+static var vs_online := -1
+static var sel_map := "random"   # 0 = ボットと / 1 = オンライン（-1 = まだ決めていない）
 static var _theme: Theme
 
 var main: Node
@@ -20,13 +21,19 @@ var env: Environment
 var cam: Camera3D
 var char_root: Node3D
 var char_model: Node3D
-var char_gun: Node3D
 var stage_nodes: Array = []
 var weapon_light: OmniLight3D
 var pivot: Node3D
 var models: Array = []
 var view_idx := 0
 var preview_skin := ""
+var preview_char := ""
+var shown_char := ""
+var locker_char := true
+var case_char := false
+var lmode_btns: Array = []
+var wtab_row: HBoxContainer
+var case_strip_nodes: Array = []
 var page := "home"
 var anim_t := 0.0
 var fov_target := 38.0
@@ -46,6 +53,7 @@ var toast: Label
 var mode_cards := {}
 var vs_btns: Array = []
 var diff_btn: Button
+var map_btn: Button
 var start_btn: Button
 var play_msg: Label
 var searching := false
@@ -75,6 +83,11 @@ var last_item := {}
 var set_btns := {}
 var online_ui: OnlineMenu
 var invite_popup: Control
+var ver_btn: Button
+var upd_popup: Control
+var upd_meter: Meter
+var upd_msg: Label
+var upd_btns: HBoxContainer
 
 
 static func make_theme() -> Theme:
@@ -121,13 +134,19 @@ func _ready() -> void:
 	Net.matched.connect(_on_matched)
 	Net.hub_changed.connect(_on_hub_changed)
 	Profile.changed.connect(_refresh_top)
+	Updater.found.connect(_on_update_found)
+	Updater.progress.connect(_on_update_progress)
+	Updater.failed.connect(_on_update_failed)
+	Updater.ready_to_restart.connect(_on_update_ready)
 	if Net.has_server():
 		Net.connect_hub()
+	Updater.check.call_deferred()
 
 
 func _exit_tree() -> void:
 	for pair in [[Net.invite_received, _on_invite], [Net.matched, _on_matched], [Net.hub_changed, _on_hub_changed],
-			[Profile.changed, _refresh_top]]:
+			[Profile.changed, _refresh_top], [Updater.found, _on_update_found], [Updater.progress, _on_update_progress],
+			[Updater.failed, _on_update_failed], [Updater.ready_to_restart, _on_update_ready]]:
 		if pair[0].is_connected(pair[1]):
 			pair[0].disconnect(pair[1])
 
@@ -232,15 +251,9 @@ func _build_scene() -> void:
 	# 自分のキャラ（ぶきを持って立っている）
 	char_root = Node3D.new()
 	char_root.position = Vector3(0, 0.1, 0)
-	char_root.rotation.y = PI - 0.85
+	char_root.rotation.y = PI - 0.3
 	add_child(char_root)
-	char_model = load("res://assets/Bot.fbx").instantiate()
-	char_root.add_child(char_model)
-	Mats.apply_bot(char_model, "blue", false)
-	for n in ["Bot_ArmL", "Bot_ArmR"]:
-		var nd := char_model.find_child(n, true, false)
-		if nd:
-			nd.rotation.x = deg_to_rad(80.0)
+	_set_char_model(Settings.character)
 
 	weapon_light = OmniLight3D.new()
 	weapon_light.position = Vector3(0.3, 1.7, 2.3)
@@ -269,15 +282,15 @@ func _build_scene() -> void:
 		models.append(m)
 
 
-func _update_char_gun() -> void:
-	if char_gun != null:
-		char_gun.queue_free()
-	var wid: String = Player.WEAPONS[view_idx]["id"]
-	char_gun = load("res://assets/%s.fbx" % wid).instantiate()
-	Mats.apply_skin(char_gun, Settings.skin_for(wid))
-	char_model.add_child(char_gun)
-	char_gun.position = Vector3(-0.12, 1.28, -0.36)
-	char_gun.rotation_degrees.y = 90.0
+func _set_char_model(id: String) -> void:
+	# ロビーに立つキャラを入れかえる（銃は持たない・うでを下ろす）
+	if char_model != null:
+		char_model.queue_free()
+	shown_char = id
+	char_model = Chars.make(id)
+	char_root.add_child(char_model)
+	Mats.apply_bot(char_model, "blue", false)
+	Hold.relax(char_model)
 
 
 func _show_weapon() -> void:
@@ -286,7 +299,6 @@ func _show_weapon() -> void:
 		var wid: String = Player.WEAPONS[i]["id"]
 		var sk := preview_skin if (i == view_idx and preview_skin != "") else Settings.skin_for(wid)
 		Mats.apply_skin(models[i], sk)
-	_update_char_gun()
 
 
 # ============================================================ 画面（UI）
@@ -309,6 +321,23 @@ func _build_ui() -> void:
 	_anchor(toast, 0.5, 0.0, 0.5, 0.0, -500, 92, 500, 134)
 	toast.modulate.a = 0.0
 	root.add_child(toast)
+	# 右上（ランクの下）：ゲームの版（新しい版があるときは 金色になって おせる）
+	ver_btn = Button.new()
+	ver_btn.flat = true
+	ver_btn.text = Updater.label()
+	ver_btn.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ver_btn.add_theme_font_size_override("font_size", 15)
+	ver_btn.add_theme_constant_override("outline_size", 4)
+	ver_btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	for st in ["normal", "hover", "pressed", "focus"]:
+		ver_btn.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	ver_btn.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	ver_btn.focus_mode = Control.FOCUS_NONE
+	_anchor(ver_btn, 1, 0, 1, 0, -432, 66, -24, 92)
+	ver_btn.pressed.connect(func():
+		if Updater.has_update():
+			_show_update(Updater.latest))
+	root.add_child(ver_btn)
 
 
 func _build_top() -> void:
@@ -389,11 +418,19 @@ func _build_home() -> void:
 		vh.add_child(b)
 		vs_btns.append(b)
 	v.add_child(vh)
+	var oh := HBoxContainer.new()
+	oh.add_theme_constant_override("separation", 10)
 	diff_btn = _btn("", func():
 		Settings.difficulty = (Settings.difficulty + 1) % 3
 		Settings.save()
-		_refresh_home(), Vector2(404, 48), 20)
-	v.add_child(diff_btn)
+		_refresh_home(), Vector2(197, 48), 16)
+	oh.add_child(diff_btn)
+	map_btn = _btn("", func():
+		var opts: Array = ["random"] + Maps.LIST
+		sel_map = opts[(opts.find(sel_map) + 1) % opts.size()]
+		_refresh_home(), Vector2(197, 48), 16)
+	oh.add_child(map_btn)
+	v.add_child(oh)
 	start_btn = _btn("", func(): _start(), Vector2(404, 76), 34)
 	start_btn.add_theme_font_override("font", Settings.font_head)
 	start_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -426,8 +463,23 @@ func _build_locker() -> void:
 	v.add_theme_constant_override("separation", 10)
 	lp.add_child(v)
 	v.add_child(_lbl("ロッカー", 26, CYAN, Settings.font_head))
-	v.add_child(_lbl("ラップをえらんで そうびしよう", 16, Color(0.75, 0.85, 0.95)))
+	var mh := HBoxContainer.new()
+	mh.add_theme_constant_override("separation", 8)
+	for i in 2:
+		var is_char := i == 0
+		var mb := _btn(["キャラ", "ぶきのラップ"][i], func():
+			locker_char = is_char
+			preview_char = ""
+			preview_skin = ""
+			_show_weapon()
+			_update_view()
+			_refresh_locker(), Vector2(198, 48), 20)
+		mb.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		mh.add_child(mb)
+		lmode_btns.append(mb)
+	v.add_child(mh)
 	var th := HBoxContainer.new()
+	wtab_row = th
 	th.add_theme_constant_override("separation", 4)
 	for i in Player.WEAPONS.size():
 		var idx := i
@@ -494,10 +546,11 @@ func _build_case() -> void:
 	_anchor(marker, 0.5, 0, 0.5, 0, -2, 166, 2, 318)
 	marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(marker)
-	var odds := _lbl("出るかくりつ：レア 70%  ・  エピック 24%  ・  レジェンド 6%   （ダブったら経験値に）", 15, Color(0.7, 0.75, 0.85))
+	var odds := _lbl("レア 70% ・ エピック 24% ・ レジェンド 6%  ／  4回に1回くらい キャラが出る（ダブったら経験値に）", 15, Color(0.7, 0.75, 0.85))
 	odds.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_anchor(odds, 0.5, 0, 0.5, 0, -480, 316, 480, 340)
 	box.add_child(odds)
+	case_strip_nodes = [frame, marker, odds]
 	case_result = _lbl("", 30, Color.WHITE, Settings.font_head)
 	case_result.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	case_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -517,6 +570,7 @@ func _build_case() -> void:
 			Sfx.play(self, "ui_select")
 			equip_btn.visible = false
 			_show_weapon()
+			_update_view()
 			_toast("そうびしました！"), Vector2(220, 60), 24)
 	equip_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	equip_btn.visible = false
@@ -596,22 +650,35 @@ func _set_page(p: String) -> void:
 	for k in pages:
 		for c in pages[k]:
 			c.visible = (k == p)
-	var weapon_view := p == "locker" or p == "case"
-	char_root.visible = not weapon_view
-	for n in stage_nodes:
-		n.visible = not weapon_view
-	weapon_light.visible = weapon_view
-	pivot.visible = weapon_view
-	fov_target = 24.0 if weapon_view else 38.0
-	pivot.position = Vector3(0.38, 1.02, 0) if p == "locker" else Vector3(0, 0.9, 0)
 	if p != "locker":
 		preview_skin = ""
+		preview_char = ""
 		_show_weapon()
+	if p != "case":
+		case_char = false
+		_strip_visible(true)
+	_update_view()
 	_refresh_top()
 	_refresh_home()
 	_refresh_locker()
 	_refresh_case()
 	_refresh_settings()
+
+
+func _update_view() -> void:
+	# キャラを見せるか、大きいぶきを見せるか
+	var show_char := page == "home" or page == "settings" or (page == "locker" and locker_char) or (page == "case" and case_char)
+	char_root.visible = show_char
+	for n in stage_nodes:
+		n.visible = show_char
+	weapon_light.visible = not show_char
+	pivot.visible = not show_char
+	fov_target = 38.0 if show_char else 24.0
+	pivot.position = Vector3(0.38, 1.02, 0) if page == "locker" else Vector3(0, 0.9, 0)
+	char_root.position.x = 0.45 if page == "locker" else 0.0
+	var cid := preview_char if preview_char != "" else Settings.character
+	if cid != shown_char:
+		_set_char_model(cid)
 
 
 func _refresh_top() -> void:
@@ -654,11 +721,17 @@ func _refresh_home() -> void:
 		vs_btns[i].add_theme_stylebox_override("normal", _style(PINK, Color(0.22, 0.03, 0.16, 0.92), 3) if vs_online == i else make_theme().get_stylebox("normal", "Button"))
 	vs_btns[1].text = "オンライン" if Net.has_server() else "オンライン（準備中）"
 	if ranked:
-		diff_btn.text = "てきの強さ：ランクできまる"
+		diff_btn.text = "強さ：ランクできまる"
 		diff_btn.disabled = true
 	else:
-		diff_btn.text = "てきの強さ：%s  ▶" % Settings.DIFF_NAMES[Settings.difficulty]
+		diff_btn.text = "てきの強さ：%s ▶" % Settings.DIFF_NAMES[Settings.difficulty]
 		diff_btn.disabled = false
+	if vs_online == 1:
+		map_btn.text = "マップ：ランダム"
+		map_btn.disabled = true
+	else:
+		map_btn.text = "マップ：%s ▶" % ("ランダム" if sel_map == "random" else Maps.NAMES[sel_map])
+		map_btn.disabled = false
 	start_btn.text = "さがしています…（やめる）" if searching else "▶  スタート"
 	start_btn.add_theme_font_size_override("font_size", 24 if searching else 34)
 	var hint := "ボットとのランク：ランクが上がるほど てきが強くなるよ"
@@ -672,27 +745,32 @@ func _refresh_home() -> void:
 func _refresh_locker() -> void:
 	if wrap_grid == null:
 		return
+	for i in 2:
+		lmode_btns[i].add_theme_stylebox_override("normal", _style(PINK, Color(0.22, 0.03, 0.16, 0.92), 3) if (i == 0) == locker_char else make_theme().get_stylebox("normal", "Button"))
+	wtab_row.visible = not locker_char
 	for i in wtab_btns.size():
 		wtab_btns[i].add_theme_stylebox_override("normal", _style(PINK, Color(0.22, 0.03, 0.16, 0.92), 3) if i == view_idx else make_theme().get_stylebox("normal", "Button"))
 	for c in wrap_grid.get_children():
 		wrap_grid.remove_child(c)
 		c.queue_free()
-	var wid: String = Player.WEAPONS[view_idx]["id"]
-	var equipped := Settings.skin_for(wid)
-	for s in Mats.SKIN_DEFS:
+	var wid: String = "Char" if locker_char else Player.WEAPONS[view_idx]["id"]
+	var equipped := Settings.character if locker_char else Settings.skin_for(wid)
+	var preview := preview_char if locker_char else preview_skin
+	var list: Array = Chars.ORDER if locker_char else Mats.SKIN_DEFS.keys()
+	for s in list:
 		var sk: String = s
-		var tile := _wrap_tile(wid, sk, Vector2(132, 84), Profile.owns(wid, sk), sk == equipped, sk == preview_skin)
+		var tile := _wrap_tile(wid, sk, Vector2(132, 78), Profile.owns(wid, sk), sk == equipped, sk == preview)
 		tile.gui_input.connect(func(e: InputEvent):
 			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 				_pick_wrap(wid, sk))
 		wrap_grid.add_child(tile)
 	collect_lbl.text = "コレクション  %d / %d" % [Profile.owned_count(), Profile.total_count()]
-	var show := preview_skin if preview_skin != "" else equipped
-	var d: Dictionary = Mats.SKIN_DEFS[show]
-	var rc: Color = Mats.RARITY_COLORS[d["rarity"]]
-	wrap_title.text = d["name"]
+	var show := preview if preview != "" else equipped
+	var rar := Profile.item_rarity(wid, show)
+	var rc: Color = Mats.RARITY_COLORS[rar]
+	wrap_title.text = Profile.item_name(wid, show)
 	wrap_title.add_theme_color_override("font_color", rc.lightened(0.2))
-	wrap_rarity.text = "%s  ─  %s  %s" % [Player.WEAPONS[view_idx]["name"], "★".repeat(d["rarity"] + 1), Mats.RARITY_NAMES[d["rarity"]]]
+	wrap_rarity.text = "%s  ─  %s  %s" % [Profile.item_kind(wid, show), "★".repeat(rar + 1), Mats.RARITY_NAMES[rar]]
 	wrap_rarity.add_theme_color_override("font_color", rc)
 	if not Profile.owns(wid, show):
 		wrap_state.text = "まだ持っていない ─ ケースから出るよ"
@@ -704,10 +782,14 @@ func _refresh_locker() -> void:
 
 func _pick_wrap(wid: String, sk: String) -> void:
 	Sfx.play(self, "ui_click")
-	preview_skin = sk
+	if wid == "Char":
+		preview_char = sk
+	else:
+		preview_skin = sk
 	if Profile.owns(wid, sk):
 		Profile.equip(wid, sk)
 	_show_weapon()
+	_update_view()
 	_refresh_locker()
 
 
@@ -822,6 +904,10 @@ func _open_case() -> void:
 		return
 	last_item = it
 	spinning = true
+	case_char = false
+	preview_char = ""
+	_strip_visible(true)
+	_update_view()
 	equip_btn.visible = false
 	case_result.text = ""
 	Sfx.play(self, "ui_select")
@@ -845,25 +931,35 @@ func _open_case() -> void:
 func _case_done() -> void:
 	spinning = false
 	var it := last_item
-	var d: Dictionary = Mats.SKIN_DEFS[it["skin"]]
+	var is_char: bool = it["weapon"] == "Char"
+	var nm := Profile.item_name(it["weapon"], it["skin"])
 	var rc: Color = Mats.RARITY_COLORS[it["rarity"]]
-	var wi := Profile.WEAPON_IDS.find(it["weapon"])
-	var wname: String = Player.WEAPONS[wi]["name"]
+	var kind := Profile.item_kind(it["weapon"], it["skin"])
 	if it["dup"]:
-		case_result.text = "ダブり…  %s（%s）  +%d XP" % [d["name"], wname, it["xp"]]
+		case_result.text = "ダブり…  %s（%s）  +%d XP" % [nm, kind, it["xp"]]
 	else:
-		case_result.text = "NEW!  %s（%s）  %s" % [d["name"], wname, Mats.RARITY_NAMES[it["rarity"]]]
+		case_result.text = "NEW!  %s（%s）  %s" % [nm, kind, Mats.RARITY_NAMES[it["rarity"]]]
 	case_result.add_theme_color_override("font_color", rc.lightened(0.25))
 	if it["rarity"] >= 3:
 		Sfx.play(self, "go")
 	Sfx.play(self, "kill" if it["rarity"] >= 2 else "ui_select")
-	view_idx = wi
-	preview_skin = it["skin"]
-	_show_weapon()
-	pivot.scale = Vector3.ONE * 0.5
-	var tw := create_tween()
-	tw.tween_property(pivot, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	var win_tile := strip.get_child(STRIP_WIN) as Control
+	if is_char:
+		# キャラが出たら、帯を消して キャラを大きく見せる
+		case_char = true
+		preview_char = it["skin"]
+		_strip_visible(false)
+		_update_view()
+		char_root.scale = Vector3.ONE * 0.5
+		var tc := create_tween()
+		tc.tween_property(char_root, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	else:
+		view_idx = Profile.WEAPON_IDS.find(it["weapon"])
+		preview_skin = it["skin"]
+		_show_weapon()
+		pivot.scale = Vector3.ONE * 0.5
+		var tw := create_tween()
+		tw.tween_property(pivot, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var win_tile: Control = strip.get_child(STRIP_WIN) as Control if strip.get_child_count() > STRIP_WIN else null
 	if win_tile != null:
 		win_tile.pivot_offset = win_tile.size * 0.5
 		win_tile.add_theme_stylebox_override("panel", _style(Color.WHITE, rc.darkened(0.6), 4))
@@ -900,7 +996,7 @@ func _start() -> void:
 			play_msg.text = "サーバーにつないでいます…"
 		_refresh_home()
 	else:
-		main.start_game(sel_mode)
+		main.start_game(sel_mode, sel_map)
 
 
 func _on_hub_changed() -> void:
@@ -957,12 +1053,106 @@ func _on_invite(from_name: String, room: String) -> void:
 	invite_popup = p
 
 
+# ============================================================ アップデート
+func _on_update_found(info: Dictionary) -> void:
+	ver_btn.text = "%s → 新しい v%s があるよ！" % [Updater.label(), info["version"]]
+	ver_btn.add_theme_color_override("font_color", GOLD)
+	ver_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.95, 0.6))
+	if not Updater.popup_shown:
+		Updater.popup_shown = true
+		_show_update(info)
+
+
+func _show_update(info: Dictionary) -> void:
+	if upd_popup != null:
+		upd_popup.queue_free()
+	Sfx.play(self, "ui_select")
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _style(GOLD, Color(0.05, 0.03, 0.08, 0.97), 3))
+	p.theme = make_theme()
+	_anchor(p, 0.5, 0.5, 0.5, 0.5, -330, -170, 330, 170)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	var t := _lbl("アップデートがあるよ！", 32, GOLD, Settings.font_head)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var vl := _lbl("いまの版  %s　→　新しい版  v%s" % [Updater.label(), info["version"]], 21, Color.WHITE)
+	vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(vl)
+	var how := ""
+	var go_text := "サイトをひらく"
+	if Updater.can_self_update():
+		how = "ボタンをおすと 自動でダウンロードして、\nゲームが もう一回 はじまるよ（データは そのまま）"
+		go_text = "いますぐ アップデート"
+	elif OS.get_name() == "Android":
+		how = "ダウンロードした NeonStrike.apk をひらいて\n「インストール」をおしてね"
+		go_text = "ダウンロードする"
+	else:
+		how = "サイトから 新しい版を ダウンロードしてね"
+	upd_msg = _lbl(how, 17, Color(0.75, 0.82, 0.92))
+	upd_msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	upd_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	upd_msg.custom_minimum_size = Vector2(600, 56)
+	v.add_child(upd_msg)
+	upd_meter = Meter.new()
+	upd_meter.color = GOLD
+	upd_meter.custom_minimum_size = Vector2(600, 14)
+	upd_meter.visible = false
+	v.add_child(upd_meter)
+	upd_btns = HBoxContainer.new()
+	upd_btns.add_theme_constant_override("separation", 16)
+	upd_btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	var go := _btn(go_text, func():
+		if Updater.can_self_update():
+			upd_btns.visible = false
+			upd_meter.visible = true
+			upd_meter.value = 0.0
+			upd_msg.text = "ダウンロード中…  0%"
+		Updater.start_update()
+		if not Updater.can_self_update():
+			p.queue_free(), Vector2(300, 54), 22)
+	go.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	go.add_theme_stylebox_override("normal", _style(GOLD, Color(0.35, 0.25, 0.0, 0.92), 3))
+	upd_btns.add_child(go)
+	var later := _btn("あとで", func(): p.queue_free(), Vector2(200, 54), 22)
+	later.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	upd_btns.add_child(later)
+	v.add_child(upd_btns)
+	ui_layer.add_child(p)
+	upd_popup = p
+
+
+func _on_update_progress(f: float) -> void:
+	if upd_popup == null or not is_instance_valid(upd_popup):
+		return
+	upd_meter.value = f
+	upd_msg.text = "ダウンロード中…  %d%%" % int(f * 100.0)
+
+
+func _on_update_ready() -> void:
+	if upd_popup != null and is_instance_valid(upd_popup):
+		upd_msg.text = "ダウンロードできた！ もうすぐ 再起動するよ"
+	await get_tree().create_timer(1.2).timeout
+	Updater.restart()
+
+
+func _on_update_failed(msg: String) -> void:
+	if upd_popup == null or not is_instance_valid(upd_popup):
+		_toast(msg)
+		return
+	upd_meter.visible = false
+	upd_msg.text = msg
+	upd_msg.add_theme_color_override("font_color", Color(1.0, 0.45, 0.45))
+	upd_btns.visible = true
+
+
 # ============================================================ 毎フレーム
 func _process(delta: float) -> void:
 	anim_t += delta
 	cam.fov = lerpf(cam.fov, fov_target, clampf(delta * 7.0, 0.0, 1.0))
 	pivot.rotation.y += delta * 0.6
-	char_root.rotation.y = PI - 0.85 + sin(anim_t * 0.5) * 0.25
+	char_root.rotation.y = PI - 0.3 + sin(anim_t * 0.5) * 0.25
 	char_model.position.y = sin(anim_t * 2.0) * 0.015
 	if spinning:
 		var idx := int((strip_clip.size.x * 0.5 - strip.position.x) / TILE_STEP)
@@ -1015,8 +1205,9 @@ func _side_panel(left: bool) -> PanelContainer:
 
 
 func _wrap_tile(wid: String, sk: String, sz: Vector2, has: bool, equipped: bool, selected: bool) -> PanelContainer:
-	var d: Dictionary = Mats.SKIN_DEFS[sk]
-	var rc: Color = Mats.RARITY_COLORS[d["rarity"]]
+	var rar := Profile.item_rarity(wid, sk)
+	var nm := Profile.item_name(wid, sk)
+	var rc: Color = Mats.RARITY_COLORS[rar]
 	var p := PanelContainer.new()
 	p.custom_minimum_size = sz
 	var border := Color.WHITE if selected else (rc if has else rc.darkened(0.55))
@@ -1029,14 +1220,13 @@ func _wrap_tile(wid: String, sk: String, sz: Vector2, has: bool, equipped: bool,
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(v)
-	var wi := Profile.WEAPON_IDS.find(wid)
-	var wl := _lbl(Player.WEAPONS[wi]["name"], 13, Color(0.75, 0.8, 0.9))
+	var wl := _lbl(Profile.item_kind(wid, sk), 13, Color(0.75, 0.8, 0.9) if wid != "Char" else Color(1.0, 0.75, 0.9))
 	wl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(wl)
-	var nl := _lbl(d["name"], 16 if d["name"].length() <= 7 else 13, rc.lightened(0.3) if has else Color(0.45, 0.47, 0.52))
+	var nl := _lbl(nm, 16 if nm.length() <= 7 else 13, rc.lightened(0.3) if has else Color(0.45, 0.47, 0.52))
 	nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(nl)
-	var sl := _lbl("★".repeat(d["rarity"] + 1) if has else "ロック", 13, rc if has else Color(0.45, 0.47, 0.52))
+	var sl := _lbl("★".repeat(rar + 1) if has else "ロック", 13, rc if has else Color(0.45, 0.47, 0.52))
 	if equipped:
 		sl.text = "そうび中"
 		sl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6))
@@ -1045,6 +1235,11 @@ func _wrap_tile(wid: String, sk: String, sz: Vector2, has: bool, equipped: bool,
 	for c in v.get_children():
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return p
+
+
+func _strip_visible(v: bool) -> void:
+	for n in case_strip_nodes:
+		n.visible = v
 
 
 func _style(border: Color, bg: Color, w := 2) -> StyleBoxFlat:

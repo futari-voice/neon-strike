@@ -233,6 +233,15 @@ void fragment() {
 	return m
 
 
+static func _team_mat(tc: Color, enemy: bool) -> StandardMaterial3D:
+	# チームの色の服は少し光らせて、明るいマップでも てき・みかたがわかるように
+	var m := std(tc * 0.75, 0.2, 0.4)
+	m.emission_enabled = true
+	m.emission = tc
+	m.emission_energy_multiplier = 0.45 if enemy else 0.25
+	return m
+
+
 static func apply_bot(root: Node, team: String, enemy := false) -> void:
 	var tc := team_color(team)
 	var key := "bot/%s/%s" % [team, enemy]
@@ -242,16 +251,25 @@ static func apply_bot(root: Node, team: String, enemy := false) -> void:
 			m.next_pass = r
 			return m
 		_cache[key] = {
-			"team": set_rim.call(std(tc * 0.75, 0.2, 0.4)),
+			"team": set_rim.call(_team_mat(tc, enemy)),
 			"glow": set_rim.call(glow(tc, 6.0)),
 			"armor": set_rim.call(std(Color(0.07, 0.075, 0.08), 0.7, 0.35)),
 			"joint": set_rim.call(std(Color(0.02, 0.02, 0.025), 0.5, 0.5)),
+			"_rim": r,
 		}
 	var ms: Dictionary = _cache[key]
 	for s in surfaces(root):
 		var nm: String = s[2]
 		var m: Material = ms["armor"]
-		if nm.begins_with("Bot_team"):
+		if nm.begins_with("C_"):
+			# キャラの服・はだ・かみの色はそのまま（ふちの光だけたす）
+			if not ms.has(nm):
+				var orig: Material = s[0].mesh.surface_get_material(s[1])
+				var dup: Material = orig.duplicate() if orig != null else std(Color(0.5, 0.5, 0.5), 0.0, 0.6)
+				dup.next_pass = ms["_rim"]
+				ms[nm] = dup
+			m = ms[nm]
+		elif nm.begins_with("Bot_team"):
 			m = ms["team"]
 		elif nm.begins_with("Bot_glow"):
 			m = ms["glow"]
@@ -261,6 +279,15 @@ static func apply_bot(root: Node, team: String, enemy := false) -> void:
 
 
 # ---------------- マップ ----------------
+static func spawn_fill(c: Color) -> StandardMaterial3D:
+	# スタート地点：まぶしくないように、うすい色だけ（ふちの光る線は game.gd でつける）
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(c.r, c.g, c.b, 0.05)
+	return m
+
+
 static func _noise_tex(freq: float, normal: bool, ramp: Gradient) -> NoiseTexture2D:
 	var n := FastNoiseLite.new()
 	n.frequency = freq
@@ -329,9 +356,9 @@ static func map_mat(nm: String) -> Material:
 	elif nm.begins_with("Map_NeonCyan"):
 		m = glow(Color(0.0, 0.9, 1.0), 4.5)
 	elif nm.begins_with("Map_SpawnBlue"):
-		m = glow(Color(0.1, 0.3, 1.0), 0.8)
+		m = spawn_fill(Color(0.1, 0.3, 1.0))
 	elif nm.begins_with("Map_SpawnRed"):
-		m = glow(Color(1.0, 0.1, 0.1), 0.8)
+		m = spawn_fill(Color(1.0, 0.1, 0.1))
 	elif nm.begins_with("Map_CrateMetal"):
 		m = std(Color(0.12, 0.17, 0.1), 0.6, 0.45)
 	elif nm.begins_with("Map_Barrier"):

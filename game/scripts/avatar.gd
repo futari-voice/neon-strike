@@ -52,17 +52,13 @@ func setup(g: Node, id: String, nm: String, t: String, bot: bool, skin_str := ""
 	col.shape = cap
 	col.position.y = 0.9
 	add_child(col)
-	model = load("res://assets/Bot.fbx").instantiate()
+	model = Chars.make(skins.get("Char", "robot"))
 	add_child(model)
 	Mats.apply_bot(model, team, team != game.player_team)
 	for n in ["Bot_LegL", "Bot_LegR"]:
 		var nd := model.find_child(n, true, false)
 		if nd:
 			legs.append(nd)
-	for n in ["Bot_ArmL", "Bot_ArmR"]:
-		var nd := model.find_child(n, true, false)
-		if nd:
-			nd.rotation.x = deg_to_rad(80.0)
 	_make_tag()
 	_set_weapon(0)
 
@@ -71,7 +67,7 @@ static func parse_skins(s: String) -> Dictionary:
 	var d := {}
 	for part in s.split(",", false):
 		var kv := part.split(":")
-		if kv.size() == 2 and Mats.SKIN_DEFS.has(kv[1]):
+		if kv.size() == 2 and (Mats.SKIN_DEFS.has(kv[1]) or (kv[0] == "Char" and Chars.DEFS.has(kv[1]))):
 			d[kv[0]] = kv[1]
 	return d
 
@@ -90,8 +86,7 @@ func _set_weapon(i: int) -> void:
 	gun = load("res://assets/%s.fbx" % wid).instantiate()
 	Mats.apply_skin(gun, skins.get(wid, skins.get("all", "Default")))
 	model.add_child(gun)
-	gun.position = Vector3(-0.12, 1.28, -0.36)
-	gun.rotation_degrees.y = 90.0
+	Hold.pose(model, gun, wid)
 
 
 func _make_tag() -> void:
@@ -141,8 +136,7 @@ func apply_state(pos: Vector3, yaw: float, crouch: bool, is_alive: bool, new_hp:
 		crouching = crouch
 		cap.height = 1.25 if crouch else 1.8
 		col.position.y = 0.625 if crouch else 0.9
-		for l in legs:
-			l.scale.y = 0.55 if crouch else 1.0
+		pass
 	hp = new_hp
 	if is_alive != alive:
 		_set_alive(is_alive)
@@ -157,6 +151,9 @@ func _set_alive(v: bool) -> void:
 	tag.visible = v and not (is_bot and team != game.player_team)
 	if v:
 		model.rotation = Vector3.ZERO
+		model.position = Vector3.ZERO
+		if gun != null:
+			Hold.pose(model, gun, gun_id)
 		model.visible = true
 		global_position = target_pos
 	else:
@@ -203,9 +200,7 @@ func _physics_process(delta: float) -> void:
 	anim_t += delta * hs * 2.2
 	var k := clampf(hs / 5.0, 0.0, 1.0)
 	var sw := sin(anim_t) * k * 0.6
-	if legs.size() == 2:
-		legs[0].rotation.x = sw
-		legs[1].rotation.x = -sw
+	Hold.legs(model, sw, crouching)
 	model.position.y = (-0.4 if crouching else absf(sin(anim_t)) * 0.03 * k)
 	var ph := int(anim_t / PI)
 	if ph != _step_phase:

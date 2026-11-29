@@ -113,6 +113,18 @@ func quick_match(mode := "5v5") -> void:
 	send_hub({"t": "quick_match", "mode": mode})
 
 
+const MAP_CODES := {"city": "p", "harbor": "q", "snow": "r", "ruins": "s"}
+
+
+func map_of(room: String) -> String:
+	# 部屋のIDの2文字目でマップがわかる（なければランダム）
+	if room.length() >= 2:
+		for m in MAP_CODES:
+			if room[1] == MAP_CODES[m]:
+				return m
+	return "city"
+
+
 func mode_of(room: String) -> String:
 	# 部屋のIDの1文字目でモードがわかる
 	for m in MODE_CODES:

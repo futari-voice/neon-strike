@@ -9,6 +9,8 @@ const START_KEYS := 3
 const WEAPON_IDS := ["AR_Rifle", "Shotgun", "Sniper", "Knife"]
 # ケースから出るレア度のかくりつ（ノーマルは出ない）
 const RARITY_ODDS := [0.0, 70.0, 24.0, 6.0]
+# ケースからキャラが出るかくりつ（のこりはラップ）
+const CHAR_CHANCE := 0.25
 # ダブったときにもらえる経験値
 const DUP_XP := [0, 100, 200, 400]
 const QUEST_REWARD_KEYS := 1
@@ -58,12 +60,17 @@ func _ready() -> void:
 			owned[w] = ["Default"]
 		elif not "Default" in owned[w]:
 			owned[w].insert(0, "Default")
+	if not owned.has("Char"):
+		owned["Char"] = []
 	# 持っていないラップをつけていたら、ノーマルにもどす
 	var fixed := false
 	for w in WEAPON_IDS:
 		if not owns(w, Settings.skin_for(w)):
 			Settings.weapon_skins[w] = "Default"
 			fixed = true
+	if not owns("Char", Settings.character):
+		Settings.character = "hayato"
+		fixed = true
 	if fixed:
 		Settings.save()
 	refresh_quests()
@@ -81,6 +88,8 @@ func _load() -> void:
 		for w in o:
 			if w in WEAPON_IDS and o[w] is Array:
 				owned[w] = (o[w] as Array).filter(func(s): return Mats.SKIN_DEFS.has(s))
+			elif w == "Char" and o[w] is Array:
+				owned[w] = (o[w] as Array).filter(func(s): return Chars.DEFS.has(s) and not s in Chars.STARTERS)
 	var r = cf.get_value("p", "rp", {})
 	if r is Dictionary:
 		for k in rp:
@@ -130,27 +139,53 @@ func add_xp(n: int) -> int:
 
 # ------------------------------------------------------------ ラップ
 func owns(weapon: String, skin: String) -> bool:
+	# weapon が "Char" のときは キャラスキン
+	if weapon == "Char":
+		return skin in Chars.STARTERS or skin in owned.get("Char", [])
 	return skin == "Default" or skin in owned.get(weapon, [])
 
 
 func owned_count() -> int:
-	var n := 0
+	var n: int = Chars.STARTERS.size() + (owned.get("Char", []) as Array).size()
 	for w in WEAPON_IDS:
 		n += owned.get(w, []).size()
 	return n
 
 
 func total_count() -> int:
-	return WEAPON_IDS.size() * Mats.SKIN_DEFS.size()
+	return WEAPON_IDS.size() * Mats.SKIN_DEFS.size() + Chars.DEFS.size()
 
 
 func equip(weapon: String, skin: String) -> bool:
 	if not owns(weapon, skin):
 		return false
-	Settings.weapon_skins[weapon] = skin
+	if weapon == "Char":
+		Settings.character = skin
+	else:
+		Settings.weapon_skins[weapon] = skin
 	Settings.save()
 	changed.emit()
 	return true
+
+
+static func item_name(weapon: String, skin: String) -> String:
+	if weapon == "Char":
+		return Chars.DEFS[skin]["name"]
+	return Mats.SKIN_DEFS[skin]["name"]
+
+
+static func item_rarity(weapon: String, skin: String) -> int:
+	if weapon == "Char":
+		return Chars.DEFS[skin]["rarity"]
+	return Mats.SKIN_DEFS[skin]["rarity"]
+
+
+static func item_kind(weapon: String, skin: String) -> String:
+	# タイルの上に出す小さい文字（ぶきの名前・キャラのしゅるい）
+	if weapon == "Char":
+		return "キャラ・" + Chars.DEFS[skin]["kind"]
+	var i := WEAPON_IDS.find(weapon)
+	return Player.WEAPONS[i]["name"] if i >= 0 else weapon
 
 
 func roll_item() -> Dictionary:
@@ -165,6 +200,13 @@ func roll_item() -> Dictionary:
 			rarity = i
 			break
 		r -= RARITY_ODDS[i]
+	if randf() < CHAR_CHANCE:
+		var cs := []
+		for c in Chars.DEFS:
+			if Chars.DEFS[c]["rarity"] == rarity:
+				cs.append(c)
+		if not cs.is_empty():
+			return {"weapon": "Char", "skin": cs.pick_random(), "rarity": rarity}
 	var skins := []
 	for s in Mats.SKIN_DEFS:
 		if Mats.SKIN_DEFS[s]["rarity"] == rarity:

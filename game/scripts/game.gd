@@ -39,6 +39,9 @@ var sun: DirectionalLight3D
 var lamp_lights: Array = []
 var neon_lights: Array = []
 var probes: Array = []
+var extras: Array = []       # 雪などの、画質で消せるもの
+var map_id := "city"
+var ambient_base := 2.0
 
 
 var online := false
@@ -56,6 +59,8 @@ func _ready() -> void:
 		player_team = Net.my_team()
 		is_host = Net.is_host()
 		mode = Net.mode_of(Net.room_id)
+		map_id = Net.map_of(Net.room_id)
+	map_id = Maps.pick(map_id)
 	if not MODES.has(mode):
 		mode = "5v5"
 	cfg = MODES[mode]
@@ -91,10 +96,10 @@ func _ready() -> void:
 		hud.countdown("GO!")
 		Sfx.play(hud, "go")
 		Music.play("bgm_battle", 0.3)
-		hud.center_msg("オンライン %s！ 先に%d人たおしたチームの勝ち" % [cfg["name"], score_limit], 3.5)
+		hud.center_msg("オンライン %s ・ %s！ 先に%d人たおしたチームの勝ち" % [cfg["name"], Maps.NAMES[map_id], score_limit], 3.5)
 	else:
 		_sync_bots()
-		hud.center_msg("%s！ 先に%d人たおしたチームの勝ち" % [cfg["name"], score_limit], 3.5)
+		hud.center_msg("%s ・ %s！ 先に%d人たおしたチームの勝ち" % [cfg["name"], Maps.NAMES[map_id], score_limit], 3.5)
 		_countdown()
 
 
@@ -144,7 +149,8 @@ func _sync_bots() -> void:
 			if online:
 				nm = "BOT " + nm
 			var b := Bot.new()
-			b.bot_id = "b%d" % bot_seq
+			# ホストごとにちがう名前にして、ホストが交代してもかぶらないようにする
+			b.bot_id = "b%s%d" % [Net.my_id.left(4) if online else "", bot_seq]
 			add_child(b)
 			b.setup(self, t, nm, ROLES[have.size() % ROLES.size()])
 			respawn(b)
@@ -319,6 +325,7 @@ func _on_room_update() -> void:
 			var p: Avatar = puppets[bid]
 			var b := Bot.new()
 			b.bot_id = bid
+			b.char_id = p.skins.get("Char", "robot")
 			add_child(b)
 			b.setup(self, p.team, p.display_name, p.role)
 			b.respawn_at(p.global_position, p.rotation.y)
@@ -342,7 +349,7 @@ func _net_tick(delta: float) -> void:
 			var bl := []
 			for b in real_bots():
 				bl.append([b.bot_id, snappedf(b.global_position.x, 0.01), snappedf(b.global_position.y, 0.01), snappedf(b.global_position.z, 0.01),
-					snappedf(b.rotation.y, 0.01), b.alive, b.crouching, int(b.hp), b.team, b.display_name, b.role, b.skin])
+					snappedf(b.rotation.y, 0.01), b.alive, b.crouching, int(b.hp), b.team, b.display_name, b.role, b.skin, b.char_id])
 			Net.send_room({"t": "hs", "b": bl, "s": [score["blue"], score["red"]], "tl": int(time_left), "run": running})
 
 
@@ -364,7 +371,7 @@ func _on_room_msg(m: Dictionary) -> void:
 				if not puppets.has(bid):
 					var a := Avatar.new()
 					add_child(a)
-					a.setup(self, bid, e[9], e[8], true, "all:" + str(e[11]), e[10])
+					a.setup(self, bid, e[9], e[8], true, "all:%s,Char:%s" % [str(e[11]), str(e[12]) if e.size() > 12 else "robot"], e[10])
 					puppets[bid] = a
 				puppets[bid].apply_state(Vector3(e[1], e[2], e[3]), e[4], e[6], e[5], e[7], 0)
 			for bid in puppets.keys():
@@ -518,6 +525,9 @@ func _is_solid(n: String) -> bool:
 
 
 func _build_map() -> void:
+	if map_id != "city":
+		Maps.build(self, map_id)
+		return
 	var map: Node3D = load("res://assets/Map_NeonCity.fbx").instantiate()
 	add_child(map)
 	map.add_to_group("navsource")
@@ -540,6 +550,9 @@ func _build_map() -> void:
 			if not n.contains("_Win"):
 				var rb: AABB = mi.global_transform * mi.get_aabb()
 				map_rects.append(Rect2(rb.position.x, rb.position.z, rb.size.x, rb.size.z))
+		if n.begins_with("Spawn_"):
+			var sb: AABB = mi.global_transform * mi.get_aabb()
+			spawn_marker("blue" if n.contains("Blue") else "red", Rect2(sb.position.x, sb.position.z, sb.size.x, sb.size.z), sb.end.y)
 		if _is_solid(n):
 			var body := StaticBody3D.new()
 			var cs := CollisionShape3D.new()
@@ -617,6 +630,25 @@ func _build_map() -> void:
 			goal_points.append(Vector3(x, 0, z))
 
 
+func spawn_marker(team: String, r: Rect2, y: float) -> void:
+	# スタート地点のふちに、細く光る線
+	var c := Mats.team_color(team)
+	var m := Mats.glow(c, 2.5)
+	var t := 0.08
+	for e in [[Vector3(r.get_center().x, y + 0.02, r.position.y), Vector3(r.size.x, 0.03, t)],
+			[Vector3(r.get_center().x, y + 0.02, r.end.y), Vector3(r.size.x, 0.03, t)],
+			[Vector3(r.position.x, y + 0.02, r.get_center().y), Vector3(t, 0.03, r.size.y)],
+			[Vector3(r.end.x, y + 0.02, r.get_center().y), Vector3(t, 0.03, r.size.y)]]:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = e[1]
+		mi.mesh = bm
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		mi.position = e[0]
+
+
 func _build_nav() -> void:
 	var region := NavigationRegion3D.new()
 	var nm := NavigationMesh.new()
@@ -657,7 +689,9 @@ func apply_quality(q: int) -> void:
 	vp.scaling_3d_scale = [0.6, 0.8, 1.0, 1.0][q]
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if (q < 2 and fplus) else Viewport.SCALING_3D_MODE_BILINEAR
 	# スマホ用の描き方は少し暗くなるので明るくする
-	env.ambient_light_energy = 2.0 * BRIGHT[Settings.brightness] * (1.0 if fplus else 1.5)
+	env.ambient_light_energy = ambient_base * BRIGHT[Settings.brightness] * (1.0 if fplus else 1.5)
+	for e in extras:
+		e.visible = q >= 1
 	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if q <= 1 else Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.positional_shadow_atlas_size = 4096 if q >= 2 else 2048

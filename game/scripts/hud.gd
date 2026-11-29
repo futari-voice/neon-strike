@@ -513,14 +513,17 @@ class Crosshair extends Control:
 		if not hidden_aim:
 			var col := Color(1.0, 0.25, 0.2, 1.0) if enemy else Color(1, 1, 1, 0.9)
 			var l := 10.0
+			# 黒いふちをつけて、雪や明るい場所でも見えるように
 			for d in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
-				draw_line(c + d * gap + d.orthogonal() * 0.0, c + d * (gap + l), Color(0, 0, 0, 0.6), 4.0)
+				draw_line(c + d * (gap - 1.0), c + d * (gap + l + 1.0), Color(0, 0, 0, 0.85), 4.5)
 				draw_line(c + d * gap, c + d * (gap + l), col, 2.0)
+			draw_circle(c, 2.8, Color(0, 0, 0, 0.85))
 			draw_circle(c, 1.6, col)
 		if hit_t > 0.0:
 			var hc := Color(1.0, 0.25, 0.2) if hit_head else Color.WHITE
 			hc.a = clampf(hit_t * 4.0, 0.0, 1.0)
 			for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+				draw_line(c + d * 6.0, c + d * 16.0, Color(0, 0, 0, hc.a * 0.8), 5.0)
 				draw_line(c + d * 7.0, c + d * 15.0, hc, 2.5)
 
 

@@ -28,6 +28,7 @@ var alive := true
 var crouching := false
 var skin := "Default"
 var bot_id := ""
+var char_id := ""
 
 var R: Dictionary
 var D: Dictionary
@@ -91,22 +92,19 @@ func setup(g: Node, t: String, nm: String, r: String) -> void:
 	col.position.y = 0.9
 	add_child(col)
 	floor_snap_length = 0.3
-	model = load("res://assets/Bot.fbx").instantiate()
+	if char_id == "":
+		char_id = Chars.ORDER.pick_random()
+	model = Chars.make(char_id)
 	add_child(model)
 	Mats.apply_bot(model, team, team != game.player_team)
 	for n in ["Bot_LegL", "Bot_LegR"]:
 		var nd := model.find_child(n, true, false)
 		if nd:
 			legs.append(nd)
-	for n in ["Bot_ArmL", "Bot_ArmR"]:
-		var nd := model.find_child(n, true, false)
-		if nd:
-			nd.rotation.x = deg_to_rad(80.0)
 	gun = load("res://assets/%s.fbx" % R["weapon"]).instantiate()
 	Mats.apply_skin(gun, skin)
 	model.add_child(gun)
-	gun.position = Vector3(-0.12, 1.28, -0.36)
-	gun.rotation_degrees.y = 90.0
+	Hold.pose(model, gun, R["weapon"])
 	agent = NavigationAgent3D.new()
 	agent.path_desired_distance = 1.0
 	agent.target_desired_distance = 1.2
@@ -175,6 +173,7 @@ func respawn_at(pos: Vector3, yaw: float) -> void:
 	collision_layer = 1
 	model.rotation = Vector3.ZERO
 	model.position = Vector3.ZERO
+	Hold.pose(model, gun, R["weapon"])
 	model.visible = true
 	tag.visible = team == game.player_team
 	ammo = R["mag"]
@@ -250,8 +249,6 @@ func _set_crouch(on: bool) -> void:
 	cap.height = 1.25 if on else 1.8
 	col.position.y = 0.625 if on else 0.9
 	model.position.y = -0.4 if on else 0.0
-	for l in legs:
-		l.scale.y = 0.55 if on else 1.0
 
 
 # ------------------------------------------------------------ かんがえる
@@ -568,9 +565,7 @@ func _animate(delta: float) -> void:
 	anim_t += delta * hs * 2.2
 	var k := clampf(hs / 5.0, 0.0, 1.0)
 	var sw := sin(anim_t) * k * 0.6
-	if legs.size() == 2:
-		legs[0].rotation.x = sw
-		legs[1].rotation.x = -sw
+	Hold.legs(model, sw, crouching)
 	if not crouching:
 		model.position.y = absf(sin(anim_t)) * 0.03 * k
 	# 近くのロボットの足音

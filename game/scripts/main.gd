@@ -73,7 +73,7 @@ func _show_loading(text: String) -> void:
 	add_child(loading)
 
 
-func start_game(mode := "5v5") -> void:
+func start_game(mode := "5v5", map := "random") -> void:
 	_clear()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	loading = CanvasLayer.new()
@@ -96,6 +96,7 @@ func start_game(mode := "5v5") -> void:
 	var g := Game.new()
 	g.main = self
 	g.mode = mode
+	g.map_id = Maps.pick(map)
 	current = g
 	add_child(g)
 	loading.queue_free()

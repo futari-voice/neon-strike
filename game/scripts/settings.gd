@@ -9,6 +9,7 @@ const PATH := "user://settings.cfg"
 
 var skin: String = "Default"
 var weapon_skins := {"AR_Rifle": "Default", "Shotgun": "Default", "Sniper": "Default", "Knife": "Default"}
+var character := "hayato"
 var quality: int = 2
 var sensitivity: float = 1.0
 var difficulty: int = 1
@@ -38,6 +39,7 @@ func _ready() -> void:
 		elif skin in SKINS:
 			for k in weapon_skins:
 				weapon_skins[k] = skin
+		character = Chars.valid(str(cf.get_value("game", "character", character)))
 		quality = cf.get_value("game", "quality", quality)
 		sensitivity = cf.get_value("game", "sensitivity", sensitivity)
 		difficulty = cf.get_value("game", "difficulty", difficulty)
@@ -110,6 +112,7 @@ func skins_string() -> String:
 	var parts := []
 	for k in weapon_skins:
 		parts.append("%s:%s" % [k, weapon_skins[k]])
+	parts.append("Char:" + character)
 	return ",".join(parts)
 
 
@@ -117,6 +120,7 @@ func save() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("game", "skin", skin)
 	cf.set_value("game", "weapon_skins", weapon_skins)
+	cf.set_value("game", "character", character)
 	cf.set_value("game", "quality", quality)
 	cf.set_value("game", "sensitivity", sensitivity)
 	cf.set_value("game", "difficulty", difficulty)
