@@ -186,7 +186,9 @@ export class Hub extends DurableObject {
           id = row.id;
           this.sql.exec(`UPDATE rooms SET humans = humans + 1, updated = ? WHERE id = ?`, now, id);
         } else {
-          id = code + randomString(CODE_CHARS, 9);
+          // 2文字目 = マップ（p: ネオンシティ / q: ハーバー / r: スノーベース / s: サンセット遺跡）
+          const mapCode = "pqrs"[Math.floor(Math.random() * 4)];
+          id = code + mapCode + randomString(CODE_CHARS, 8);
           this.sql.exec(`INSERT INTO rooms(id, humans, created, updated) VALUES(?, 1, ?, ?)`, id, now, now);
         }
         this.send(ws, { t: "match", room: id });
