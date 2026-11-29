@@ -1,0 +1,8 @@
+このフォルダのフォントは、Google Fonts で公開されている SIL Open Font License 1.1 のフォントです。
+ゲームに入れて配ることができます（フォントだけを売ることはできません）。
+
+- Orbitron  … Copyright The Orbitron Project Authors
+- Dela Gothic One … Copyright The Dela Gothic One Project Authors
+- M PLUS 1p … Copyright The M+ FONTS Project Authors
+
+ライセンス全文: https://openfontlicense.org
