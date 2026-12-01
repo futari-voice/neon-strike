@@ -52,7 +52,7 @@ func _ready() -> void:
 	if env_url != "":
 		server_url = env_url
 	if my_name == "":
-		my_name = "プレイヤー%d" % (randi() % 900 + 100)
+		my_name = "Player%d" % (randi() % 9000 + 1000)
 
 
 func _save() -> void:

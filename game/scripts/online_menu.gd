@@ -45,11 +45,11 @@ func _ready() -> void:
 	left.custom_minimum_size = Vector2(440, 0)
 	left.add_theme_constant_override("separation", 10)
 	root.add_child(left)
-	var title := _label("フレンド・オンライン", 36, Color(0.0, 0.92, 1.0), Settings.font_head)
+	var title := _label("フレンド", 36, Color(0.0, 0.92, 1.0), Settings.font_head)
 	left.add_child(title)
 	status_label = _label("", 18, Color(0.7, 0.8, 0.9))
 	left.add_child(status_label)
-	left.add_child(_label("あなたの名前", 18, Color(0.8, 0.85, 0.95)))
+	left.add_child(_label("プレイヤー名", 18, Color(0.8, 0.85, 0.95)))
 	var nh := HBoxContainer.new()
 	name_edit = LineEdit.new()
 	name_edit.text = Net.my_name
@@ -57,12 +57,12 @@ func _ready() -> void:
 	name_edit.custom_minimum_size = Vector2(300, 48)
 	name_edit.add_theme_font_size_override("font_size", 22)
 	nh.add_child(name_edit)
-	nh.add_child(_btn("決定", func(): Net.set_player_name(name_edit.text), Vector2(110, 48)))
+	nh.add_child(_btn("変更", func(): Net.set_player_name(name_edit.text), Vector2(110, 48)))
 	left.add_child(nh)
-	left.add_child(_label("あなたのフレンドコード", 18, Color(0.8, 0.85, 0.95)))
+	left.add_child(_label("フレンドコード", 18, Color(0.8, 0.85, 0.95)))
 	code_label = _label("------", 44, Color(1.0, 0.85, 0.3), Settings.font_num)
 	left.add_child(code_label)
-	var tip := _label("野良の人と遊ぶときは、ロビーで「あいて：オンライン」をえらんで スタート！", 17, Color(0.75, 0.85, 0.95))
+	var tip := _label("ほかのプレイヤーと対戦するには、ロビーで「対戦相手：オンライン」を選んでマッチを開始します。", 17, Color(0.75, 0.85, 0.95))
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip.custom_minimum_size = Vector2(440, 0)
 	left.add_child(tip)
@@ -70,7 +70,7 @@ func _ready() -> void:
 	msg_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	msg_label.custom_minimum_size = Vector2(440, 50)
 	left.add_child(msg_label)
-	left.add_child(_btn("◀  もどる", func(): menu.close_online(), Vector2(440, 52)))
+	left.add_child(_btn("◀  戻る", func(): menu.close_online(), Vector2(440, 52)))
 
 	# 右：フレンド
 	var right := VBoxContainer.new()
@@ -80,7 +80,7 @@ func _ready() -> void:
 	right.add_child(_label("フレンド", 30, Color(1.0, 0.5, 0.8), Settings.font_head))
 	var ah := HBoxContainer.new()
 	add_edit = LineEdit.new()
-	add_edit.placeholder_text = "フレンドコードを入れる"
+	add_edit.placeholder_text = "フレンドコードを入力"
 	add_edit.max_length = 6
 	add_edit.custom_minimum_size = Vector2(330, 48)
 	add_edit.add_theme_font_size_override("font_size", 22)
@@ -132,8 +132,8 @@ func _btn(t: String, cb: Callable, sz := Vector2(0, 44)) -> Button:
 
 
 func _on_info(msg: String, extra: String) -> void:
-	var texts := {"request_sent": "%s にフレンド申請を送りました", "friend_added": "%s とフレンドになりました！",
-		"error_code_not_found": "そのコードの人は見つかりません", "error_self": "自分のコードは追加できません"}
+	var texts := {"request_sent": "%s にフレンド申請を送信しました", "friend_added": "%s がフレンドに追加されました",
+		"error_code_not_found": "プレイヤーが見つかりません", "error_self": "自分のコードは追加できません"}
 	var tpl: String = texts.get(msg, msg)
 	msg_label.text = tpl % extra if tpl.contains("%s") else tpl
 	Sfx.play(self, "ui_select")
@@ -142,13 +142,13 @@ func _on_info(msg: String, extra: String) -> void:
 func _refresh() -> void:
 	match Net.hub_state:
 		"online":
-			status_label.text = "● サーバーにつながっています"
+			status_label.text = "● オンライン"
 			status_label.add_theme_color_override("font_color", Color(0.3, 1.0, 0.5))
 		"error":
-			status_label.text = "● つながりません（サーバーが未設定かも）" if not Net.has_server() else "● つながりません。もう一度ためしています…"
+			status_label.text = "● オフライン（サーバー未設定）" if not Net.has_server() else "● 接続できません。再接続中…"
 			status_label.add_theme_color_override("font_color", Color(1.0, 0.4, 0.3))
 		_:
-			status_label.text = "● つないでいます…"
+			status_label.text = "● 接続中…"
 			status_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 	code_label.text = Net.my_code if Net.my_code != "" else "------"
 	if not name_edit.has_focus():
@@ -156,7 +156,7 @@ func _refresh() -> void:
 	for c in list_box.get_children():
 		c.queue_free()
 	if Net.incoming.size() > 0:
-		list_box.add_child(_label("フレンド申請が来ています", 18, Color(1.0, 0.85, 0.3)))
+		list_box.add_child(_label("フレンド申請", 18, Color(1.0, 0.85, 0.3)))
 		for f in Net.incoming:
 			var row := HBoxContainer.new()
 			var nl := _label(f["name"], 22, Color.WHITE)
@@ -164,10 +164,10 @@ func _refresh() -> void:
 			row.add_child(nl)
 			var fid: String = f["id"]
 			row.add_child(_btn("OK", func(): Net.accept_friend(fid), Vector2(110, 44)))
-			row.add_child(_btn("ことわる", func(): Net.remove_friend(fid), Vector2(130, 44)))
+			row.add_child(_btn("拒否", func(): Net.remove_friend(fid), Vector2(130, 44)))
 			list_box.add_child(row)
 	if Net.friends.is_empty() and Net.incoming.is_empty():
-		list_box.add_child(_label("まだフレンドがいません。\n友だちのフレンドコードを入れて「追加」しよう！", 18, Color(0.7, 0.75, 0.85)))
+		list_box.add_child(_label("フレンドはまだいません。\nフレンドコードを入力して追加できます。", 18, Color(0.7, 0.75, 0.85)))
 	var sorted := Net.friends.duplicate()
 	sorted.sort_custom(func(a, b): return int(a["online"]) > int(b["online"]))
 	for f in sorted:
@@ -184,4 +184,4 @@ func _refresh() -> void:
 		row.add_child(_btn("削除", func(): Net.remove_friend(fid), Vector2(90, 44)))
 		list_box.add_child(row)
 	for f in Net.outgoing:
-		list_box.add_child(_label("… %s に申請中" % f["name"], 18, Color(0.7, 0.75, 0.85)))
+		list_box.add_child(_label("%s ─ 申請中" % f["name"], 18, Color(0.7, 0.75, 0.85)))

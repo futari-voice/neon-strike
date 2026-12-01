@@ -7,11 +7,11 @@ enum { PATROL, ENGAGE, TAKE_COVER, IN_COVER, HUNT }
 
 const ROLE_DATA := {
 	"rifle": {"weapon": "AR_Rifle", "muzzle": 0.66, "mag": 30, "reload": 2.2, "rate": 0.11, "dmg": 13.0, "pellets": 1,
-		"spread": 1.2, "range": 70.0, "pref_min": 10.0, "pref_max": 28.0, "speed": 5.2, "sound": "bot", "wname": "アサルト"},
+		"spread": 1.2, "range": 70.0, "pref_min": 10.0, "pref_max": 28.0, "speed": 5.2, "sound": "bot", "wname": "AR"},
 	"rusher": {"weapon": "Shotgun", "muzzle": 0.64, "mag": 6, "reload": 2.6, "rate": 0.8, "dmg": 9.0, "pellets": 8,
-		"spread": 5.5, "range": 30.0, "pref_min": 0.0, "pref_max": 7.0, "speed": 6.2, "sound": "bot_shotgun", "wname": "ショットガン"},
+		"spread": 5.5, "range": 30.0, "pref_min": 0.0, "pref_max": 7.0, "speed": 6.2, "sound": "bot_shotgun", "wname": "SG"},
 	"sniper": {"weapon": "Sniper", "muzzle": 0.845, "mag": 5, "reload": 3.0, "rate": 1.8, "dmg": 70.0, "pellets": 1,
-		"spread": 0.3, "range": 140.0, "pref_min": 25.0, "pref_max": 90.0, "speed": 4.2, "sound": "bot_sniper", "wname": "スナイパー"},
+		"spread": 0.3, "range": 140.0, "pref_min": 25.0, "pref_max": 90.0, "speed": 4.2, "sound": "bot_sniper", "wname": "SR"},
 }
 const DIFF := [  # かんたん / ふつう / むずかしい
 	{"aim_err": 9.0, "aim_min": 2.6, "react": 0.85, "dmg": 0.6, "settle": 0.9},
@@ -32,7 +32,7 @@ var char_id := ""
 
 var R: Dictionary
 var D: Dictionary
-var model: Node3D
+var model: Rig
 var gun: Node3D
 var legs: Array = []
 var agent: NavigationAgent3D
@@ -97,14 +97,9 @@ func setup(g: Node, t: String, nm: String, r: String) -> void:
 	model = Chars.make(char_id)
 	add_child(model)
 	Mats.apply_bot(model, team, team != game.player_team)
-	for n in ["Bot_LegL", "Bot_LegR"]:
-		var nd := model.find_child(n, true, false)
-		if nd:
-			legs.append(nd)
 	gun = load("res://assets/%s.fbx" % R["weapon"]).instantiate()
 	Mats.apply_skin(gun, skin)
-	model.add_child(gun)
-	Hold.pose(model, gun, R["weapon"])
+	model.set_gun(gun, R["weapon"])
 	agent = NavigationAgent3D.new()
 	agent.path_desired_distance = 1.0
 	agent.target_desired_distance = 1.2
@@ -173,7 +168,7 @@ func respawn_at(pos: Vector3, yaw: float) -> void:
 	collision_layer = 1
 	model.rotation = Vector3.ZERO
 	model.position = Vector3.ZERO
-	Hold.pose(model, gun, R["weapon"])
+	model.revive()
 	model.visible = true
 	tag.visible = team == game.player_team
 	ammo = R["mag"]
@@ -248,7 +243,7 @@ func _set_crouch(on: bool) -> void:
 	crouching = on
 	cap.height = 1.25 if on else 1.8
 	col.position.y = 0.625 if on else 0.9
-	model.position.y = -0.4 if on else 0.0
+	model.crouch_on = on
 
 
 # ------------------------------------------------------------ かんがえる
@@ -560,14 +555,20 @@ func _show_laser() -> void:
 		laser.look_at(end, Vector3.UP if absf((end - from).normalized().y) < 0.98 else Vector3.RIGHT)
 
 
+func _aim_pitch() -> float:
+	if target == null or not is_instance_valid(target) or not alive:
+		return 0.0
+	var from := global_position + Vector3(0, 1.4, 0)
+	var to: Vector3 = target.global_position + Vector3(0, 1.1, 0)
+	var d := to - from
+	return clampf(atan2(d.y, Vector2(d.x, d.z).length()), -0.7, 0.7)
+
+
 func _animate(delta: float) -> void:
 	var hs := Vector2(velocity.x, velocity.z).length()
 	anim_t += delta * hs * 2.2
-	var k := clampf(hs / 5.0, 0.0, 1.0)
-	var sw := sin(anim_t) * k * 0.6
-	Hold.legs(model, sw, crouching)
-	if not crouching:
-		model.position.y = absf(sin(anim_t)) * 0.03 * k
+	model.move(velocity, crouching, delta)
+	model.pitch = lerpf(model.pitch, _aim_pitch(), minf(1.0, delta * 8.0))
 	# 近くのロボットの足音
 	var ph := int(anim_t / PI)
 	if ph != _step_phase:
@@ -635,8 +636,8 @@ func take_damage(amount: float, attacker, headshot: bool, weapon_name: String) -
 		Sfx.play3d(game, global_position + Vector3(0, 1.0, 0), "bot_death", randf_range(0.9, 1.1))
 		if laser:
 			laser.visible = false
+		model.die()
 		var tw := model.create_tween()
-		tw.tween_property(model, "rotation:x", deg_to_rad(-88.0), 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		tw.tween_interval(1.2)
+		tw.tween_interval(2.6)
 		tw.tween_callback(func(): model.visible = false)
 		game.on_kill(attacker, self, headshot, weapon_name)

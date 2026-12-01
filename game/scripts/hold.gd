@@ -18,6 +18,8 @@ const PTS := {
 # 一人称（自分の画面）で、手からひじへの向き（カメラから見て）
 const FP_BACK_R := Vector3(0.3, -0.75, 0.6)
 const FP_BACK_L := Vector3(-0.4, -0.65, 0.5)
+# 一人称：カメラから見た 体（足もと）の場所。かたが 画面の下のすみに来るように
+static var FP_BODY := Vector3(0.0, -1.62, -0.07)
 
 
 static func point(node: Node3D, target: Vector3) -> void:
@@ -113,41 +115,23 @@ static func pose(model: Node3D, gun: Node3D, wid: String) -> void:
 		ik(arm_l, fore_l, gun_global * (p["sup"] as Vector3), arm_l.global_position + b * Vector3(0.25, -0.9, 0.0))
 
 
-static func fp_arms(weapon: Node3D, char_id: String, team: String, wid: String) -> void:
-	# 一人称：自分のキャラの「ひじから先」を出して、銃をにぎらせる（weapon は holder の子で、ツリーの中）
-	var src := Chars.make(char_id)
-	Mats.apply_bot(src, team, false)
-	var p: Dictionary = PTS.get(wid, PTS["AR_Rifle"])
-	var cam_basis: Basis = (weapon.get_parent() as Node3D).global_transform.basis.orthonormalized()
-	var hands := [["Bot_ForeArmR", "Bot_ArmR", p["grip"], FP_BACK_R]]
-	if wid != "Knife":
-		hands.append(["Bot_ForeArmL", "Bot_ArmL", p["sup"], FP_BACK_L])
-	for h in hands:
-		var a := src.find_child(h[0], true, false) as MeshInstance3D
-		if a == null:
-			a = src.find_child(h[1], true, false) as MeshInstance3D
-		if a == null:
-			continue
-		var arm := MeshInstance3D.new()
-		arm.mesh = a.mesh
-		for i in a.mesh.get_surface_count():
-			var m: Material = a.get_surface_override_material(i)
+## 一人称：自分のキャラの うでと手（本物のモデル）を カメラの下に出して、銃をにぎらせる
+## 頭・足は かくす。体はカメラのうしろに来るので 画面には うつらない
+static func fp_rig(cam: Camera3D, char_id: String, team: String) -> Rig:
+	var r: Rig = Chars.make(char_id)
+	r.fp = true
+	Mats.apply_bot(r, team, false)
+	for mi in r.arms_only():
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.layers = 3
+		mi.extra_cull_margin = 2.0
+		for i in mi.mesh.get_surface_count():
+			var m: Material = mi.get_surface_override_material(i)
 			if m != null:
 				m = m.duplicate()
 				m.next_pass = null
-				if m is StandardMaterial3D:
-					# 画面のすぐ前なので、明るくなりすぎないように少し暗く
-					var sm := m as StandardMaterial3D
-					sm.albedo_color = sm.albedo_color.darkened(0.55)
-					sm.metallic = 0.0
-					sm.emission_energy_multiplier *= 0.3
-					sm.roughness = 0.9
-				arm.set_surface_override_material(i, m)
-		arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		arm.layers = 3
-		weapon.add_child(arm)
-		var hand_world: Vector3 = weapon.global_transform * (h[2] as Vector3)
-		var back: Vector3 = cam_basis * (h[3] as Vector3).normalized()
-		arm.global_position = hand_world + back * FORE
-		point(arm, hand_world)
-	src.free()
+				mi.set_surface_override_material(i, m)
+	cam.add_child(r)
+	r.position = FP_BODY
+	r.play("Idle_Gun")
+	return r

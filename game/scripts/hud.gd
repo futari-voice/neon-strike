@@ -116,7 +116,7 @@ void fragment() {
 	ammo_label.position = Vector2(-300, -78)
 	ammo_label.size = Vector2(270, 50)
 	root.add_child(ammo_label)
-	weapon_label = _label("アサルト", 22, Color(0.0, 0.85, 1.0))
+	weapon_label = _label("アサルトライフル", 22, Color(0.0, 0.85, 1.0))
 	weapon_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	weapon_label.position = Vector2(-300, -110)
@@ -156,12 +156,12 @@ void fragment() {
 	death_panel.visible = false
 
 	pause_panel = _panel()
-	var pv := _menu_box(pause_panel, "ポーズ" if not game.online else "メニュー")
+	var pv := _menu_box(pause_panel, "PAUSED" if not game.online else "MENU")
 	pause_box = pv
-	pv.add_child(_button("つづける", toggle_pause))
-	pv.add_child(_button("ロビーへもどる", func(): game.back_to_menu()))
+	pv.add_child(_button("再開", toggle_pause))
+	pv.add_child(_button("ロビーに戻る", func(): game.back_to_menu()))
 	if game.cfg["ranked"]:
-		var warn := _label("ランクのとちゅうでぬけると「負け」になるよ", 20, Color(1.0, 0.6, 0.4))
+		var warn := _label("ランクマッチ中に退出すると敗北扱いになります", 20, Color(1.0, 0.6, 0.4))
 		warn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		pv.add_child(warn)
 	pause_panel.visible = false
@@ -201,10 +201,10 @@ void fragment() {
 	eh.add_theme_constant_override("separation", 16)
 	ev.add_child(eh)
 	if not game.online:
-		var again := _button("もう一回", func(): game.main.start_game(game.mode))
+		var again := _button("もう一度プレイ", func(): game.main.start_game(game.mode))
 		again.custom_minimum_size = Vector2(300, 66)
 		eh.add_child(again)
-	var lobby := _button("ロビーへもどる", func(): game.back_to_menu())
+	var lobby := _button("ロビーに戻る", func(): game.back_to_menu())
 	lobby.custom_minimum_size = Vector2(300, 66)
 	eh.add_child(lobby)
 	end_panel.visible = false
@@ -321,13 +321,13 @@ func _process(delta: float) -> void:
 	if w.get("melee", false):
 		ammo_label.text = "∞"
 	elif p.reloading > 0.0:
-		ammo_label.text = "リロード中"
+		ammo_label.text = "RELOADING"
 	else:
 		ammo_label.text = "%d / %d" % [p.ammo[p.cur], w["mag"]]
 	var low_ammo: bool = not w.get("melee", false) and p.reloading <= 0.0 and p.ammo[p.cur] <= int(w["mag"] * 0.3)
 	ammo_label.add_theme_color_override("font_color", Color(1.0, 0.3, 0.25) if low_ammo else Color.WHITE)
 	if low_ammo and p.alive:
-		hint.text = ("リロードボタンで弾をこめよう" if Settings.is_mobile else "R で弾をこめよう") if p.ammo[p.cur] > 0 else "弾がない！リロード！"
+		hint.text = ("RELOAD をタップ" if Settings.is_mobile else "[R]  リロード") if p.ammo[p.cur] > 0 else "弾切れ"
 	else:
 		hint.text = ""
 	radar.queue_redraw()
@@ -383,10 +383,10 @@ func _fill_invites() -> void:
 			var fid: String = f["id"]
 			invite_box.add_child(_button("%s を招待" % f["name"], func():
 				Net.invite(fid)
-				center_msg("招待を送りました", 1.5)))
+				center_msg("招待を送信しました", 1.5)))
 			any = true
 	if not any:
-		invite_box.add_child(_label("招待できるフレンドはいません", 18, Color(0.7, 0.75, 0.85)))
+		invite_box.add_child(_label("招待できるフレンドがいません", 18, Color(0.7, 0.75, 0.85)))
 
 
 func set_scope(on: bool) -> void:
@@ -443,7 +443,7 @@ func killfeed(kname: String, kteam: String, vname: String, vteam: String, wname:
 
 
 func show_death(kname: String) -> void:
-	death_label.text = "やられた！\n%s にたおされた" % kname
+	death_label.text = "ELIMINATED\n%s にキルされました" % kname
 	death_panel.visible = true
 	touch.visible = false
 
@@ -454,7 +454,7 @@ func hide_death() -> void:
 
 
 func quest_done(text: String) -> void:
-	quest_toast.text = "クエストクリア！  " + text
+	quest_toast.text = "クエスト達成  ─  " + text
 	Sfx.play(self, "ui_select")
 	var tw := quest_toast.create_tween()
 	tw.tween_property(quest_toast, "modulate:a", 1.0, 0.2)
@@ -463,9 +463,9 @@ func quest_done(text: String) -> void:
 
 
 func show_end(mine: int, theirs: int, rw := {}) -> void:
-	end_title.text = "勝利！" if mine > theirs else ("引き分け" if mine == theirs else "負け…")
+	end_title.text = "VICTORY" if mine > theirs else ("DRAW" if mine == theirs else "DEFEAT")
 	end_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3) if mine > theirs else Color(0.8, 0.85, 1.0))
-	end_score.text = "みかた %d  -  %d てき" % [mine, theirs]
+	end_score.text = "%d   -   %d" % [mine, theirs]
 	var t := "[center]"
 	if rw.has("rank_after"):
 		var a: Dictionary = rw["rank_after"]
@@ -473,18 +473,18 @@ func show_end(mine: int, theirs: int, rw := {}) -> void:
 		t += "[font_size=30][color=#%s]%s[/color][/font_size]   [color=#%s]%s%d RP[/color]\n" % [
 			(a["color"] as Color).to_html(false), a["name"], "66ff99" if d >= 0 else "ff7766", "+" if d >= 0 else "", d]
 		if a["tier"] > rw["rank_before"]["tier"]:
-			t += "[color=#ffd84d]ランクアップ！[/color]\n"
+			t += "[color=#ffd84d]ランクアップ[/color]\n"
 		elif a["tier"] < rw["rank_before"]["tier"]:
-			t += "[color=#ff8866]ランクダウン…[/color]\n"
+			t += "[color=#ff8866]ランクダウン[/color]\n"
 	if rw.has("xp"):
-		t += "[color=#7fe8ff]+%d XP[/color]   レベル %d\n" % [rw["xp"], rw["level"]]
+		t += "[color=#7fe8ff]+%d XP[/color]   Lv.%d\n" % [rw["xp"], rw["level"]]
 		if rw["levels"] > 0:
-			t += "[color=#ffd84d]レベルアップ！  カギ +%d[/color]\n" % rw["keys"]
+			t += "[color=#ffd84d]レベルアップ  キー +%d[/color]\n" % rw["keys"]
 	var qs: Array = rw.get("quests", [])
 	for q in qs:
-		t += "[color=#ffd84d]クエストクリア：%s[/color]\n" % q
+		t += "[color=#ffd84d]クエスト達成：%s[/color]\n" % q
 	if Profile.claimable() > 0:
-		t += "[color=#ffb3e0]ロビーでクエストのごほうびをうけとろう！[/color]\n"
+		t += "[color=#ffb3e0]ロビーでクエスト報酬を受け取れます[/color]\n"
 	end_rewards.text = t + "[/center]"
 	end_panel.visible = true
 	death_panel.visible = false

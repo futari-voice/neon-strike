@@ -28,12 +28,12 @@ func _layout() -> void:
 	var s := size
 	var r := s.y * 0.085
 	buttons = {
-		"fire": [Vector2(s.x - r * 2.0, s.y - r * 2.3), r * 1.35, "うつ"],
-		"aim": [Vector2(s.x - r * 4.7, s.y - r * 1.5), r * 0.95, "ねらう"],
-		"jump": [Vector2(s.x - r * 1.6, s.y - r * 5.1), r * 0.85, "ジャンプ"],
-		"crouch": [Vector2(s.x - r * 4.3, s.y - r * 4.3), r * 0.8, "しゃがむ"],
-		"reload": [Vector2(s.x - r * 6.9, s.y - r * 1.2), r * 0.75, "リロード"],
-		"switch": [Vector2(s.x - r * 2.0, s.y - r * 7.6), r * 0.8, "ぶき"],
+		"fire": [Vector2(s.x - r * 2.0, s.y - r * 2.3), r * 1.35, "FIRE"],
+		"aim": [Vector2(s.x - r * 4.7, s.y - r * 1.5), r * 0.95, "ADS"],
+		"jump": [Vector2(s.x - r * 1.6, s.y - r * 5.1), r * 0.85, "JUMP"],
+		"crouch": [Vector2(s.x - r * 4.3, s.y - r * 4.3), r * 0.8, "CROUCH"],
+		"reload": [Vector2(s.x - r * 6.9, s.y - r * 1.2), r * 0.75, "RELOAD"],
+		"switch": [Vector2(s.x - r * 2.0, s.y - r * 7.6), r * 0.8, "SWAP"],
 		"pause": [Vector2(r * 0.9, r * 0.9), r * 0.55, "II"],
 	}
 	queue_redraw()

@@ -4,23 +4,23 @@ extends CharacterBody3D
 
 const BASE_FOV := 75.0
 const WEAPONS := [
-	{"id": "AR_Rifle", "name": "アサルト", "sound": "ar", "dmg": 24.0, "rate": 0.1, "mag": 30, "reload": 2.0,
+	{"id": "AR_Rifle", "name": "アサルトライフル", "short": "AR", "sound": "ar", "dmg": 24.0, "rate": 0.1, "mag": 30, "reload": 2.0,
 		"spread": 1.8, "ads_spread": 0.35, "pellets": 1, "range": 150.0, "auto": true, "ads_fov": 55.0, "kick": 0.9,
 		"hold": Vector3(0.17, -0.175, -0.3), "ads": Vector3(0.0, -0.0945, -0.115), "muzzle": 0.66},
-	{"id": "Shotgun", "name": "ショットガン", "sound": "shotgun", "dmg": 13.0, "rate": 0.85, "mag": 6, "reload": 2.4,
+	{"id": "Shotgun", "name": "ショットガン", "short": "SG", "sound": "shotgun", "dmg": 13.0, "rate": 0.85, "mag": 6, "reload": 2.4,
 		"spread": 5.5, "ads_spread": 3.8, "pellets": 9, "range": 45.0, "auto": false, "ads_fov": 62.0, "kick": 4.0,
 		"hold": Vector3(0.19, -0.18, -0.28), "ads": Vector3(0.0, -0.049, -0.22), "muzzle": 0.64},
-	{"id": "Sniper", "name": "スナイパー", "sound": "sniper", "dmg": 110.0, "rate": 1.3, "mag": 5, "reload": 2.8,
+	{"id": "Sniper", "name": "スナイパーライフル", "short": "SR", "sound": "sniper", "dmg": 110.0, "rate": 1.3, "mag": 5, "reload": 2.8,
 		"spread": 6.0, "ads_spread": 0.0, "pellets": 1, "range": 300.0, "auto": false, "ads_fov": 18.0, "kick": 6.0,
 		"hold": Vector3(0.2, -0.2, -0.32), "ads": Vector3(0.0, -0.098, -0.16), "muzzle": 0.845, "scope": true},
-	{"id": "Knife", "name": "ナイフ", "sound": "knife", "dmg": 55.0, "rate": 0.45, "mag": 0, "reload": 0.0,
+	{"id": "Knife", "name": "ナイフ", "short": "KNIFE", "sound": "knife", "dmg": 55.0, "rate": 0.45, "mag": 0, "reload": 0.0,
 		"spread": 0.0, "ads_spread": 0.0, "pellets": 1, "range": 2.6, "auto": true, "ads_fov": 75.0, "kick": 0.0,
 		"hold": Vector3(0.16, -0.15, -0.3), "ads": Vector3(0.16, -0.15, -0.3), "muzzle": 0.2, "melee": true},
 ]
 
 var game: Node
 var team := "blue"
-var display_name := "あなた"
+var display_name := "YOU"
 var hp := 100.0
 var alive := true
 var crouching := false
@@ -29,7 +29,8 @@ var aiming := false
 var head: Node3D
 var cam: Camera3D
 var holder: Node3D
-var shadow_body: Node3D
+var shadow_body: Rig
+var fp_rig: Rig
 var models: Array = []
 var ammo: Array = []
 var cur := 0
@@ -62,7 +63,7 @@ func setup(g: Node) -> void:
 	# 自分の体（影だけ見える）
 	shadow_body = Chars.make(Settings.character)
 	Mats.apply_bot(shadow_body, team)
-	for mi in shadow_body.find_children("*", "MeshInstance3D", true, false):
+	for mi in shadow_body.meshes():
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	add_child(shadow_body)
 	head = Node3D.new()
@@ -102,10 +103,10 @@ func setup(g: Node) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.layers = 3
 		holder.add_child(m)
-		Hold.fp_arms(m, Settings.character, team, w["id"])
 		m.visible = false
 		models.append(m)
 		ammo.append(w["mag"])
+	fp_rig = Hold.fp_rig(cam, Settings.character, team)
 	_select(0, true)
 
 
@@ -214,6 +215,8 @@ func _physics_process(delta: float) -> void:
 			step_dist = 0.0
 			Sfx.play(self, "step", randf_range(0.9, 1.1), -16.0 if crouching else -7.0)
 	head.position.y = lerpf(head.position.y, 1.05 if crouching else 1.62, clampf(10.0 * delta, 0.0, 1.0))
+	if shadow_body:
+		shadow_body.move(velocity, crouching, delta)
 	head.rotation.z = 0.0
 	_weapon_logic(delta, t)
 	last_hurt += delta
@@ -320,6 +323,10 @@ func _select(i: int, force := false) -> void:
 	reloading = 0.0
 	for j in models.size():
 		models[j].visible = (j == i)
+	if fp_rig:
+		fp_rig.gun = models[i]
+		fp_rig.wid = WEAPONS[i]["id"]
+		fp_rig.armed = true
 	holder.position = WEAPONS[i]["hold"] + Vector3(0.0, -0.25, 0.0)
 	fire_cd = 0.25
 
@@ -365,7 +372,7 @@ func _shoot(w: Dictionary) -> void:
 					dmg *= clampf(1.3 - origin.distance_to(end) / 30.0, 0.3, 1.0)
 				if hs:
 					dmg *= 2.0
-				c.take_damage(dmg, self, hs, w["name"])
+				c.take_damage(dmg, self, hs, w["short"])
 				hit_any = true
 				head_any = head_any or hs
 				FX.sparks(game, end, r.normal, Mats.team_color(c.team).lightened(0.4))
@@ -406,7 +413,7 @@ func _melee(w: Dictionary) -> void:
 		var to: Vector3 = a.global_position + Vector3(0, 1.0, 0) - cam.global_position
 		if to.length() < w["range"] and to.normalized().dot(fwd) > 0.5:
 			var back: bool = (-a.global_basis.z).dot(-global_basis.z) > 0.5
-			a.take_damage(w["dmg"] * (2.0 if back else 1.0), self, false, w["name"])
+			a.take_damage(w["dmg"] * (2.0 if back else 1.0), self, false, w["short"])
 			Sfx.play(self, "knife_hit", randf_range(0.95, 1.05))
 			game.hud.hitmarker(back)
 			FX.sparks(game, a.global_position + Vector3(0, 1.2, 0), -fwd, Mats.team_color(a.team).lightened(0.4))

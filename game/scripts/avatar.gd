@@ -17,7 +17,7 @@ var crouching := false
 var spotted_t := 0.0
 var hurt_flash := 0.0
 
-var model: Node3D
+var model: Rig
 var gun: Node3D
 var gun_id := ""
 var legs: Array = []
@@ -55,10 +55,6 @@ func setup(g: Node, id: String, nm: String, t: String, bot: bool, skin_str := ""
 	model = Chars.make(skins.get("Char", "robot"))
 	add_child(model)
 	Mats.apply_bot(model, team, team != game.player_team)
-	for n in ["Bot_LegL", "Bot_LegR"]:
-		var nd := model.find_child(n, true, false)
-		if nd:
-			legs.append(nd)
 	_make_tag()
 	_set_weapon(0)
 
@@ -81,12 +77,9 @@ func _set_weapon(i: int) -> void:
 	if wid == gun_id:
 		return
 	gun_id = wid
-	if gun:
-		gun.queue_free()
 	gun = load("res://assets/%s.fbx" % wid).instantiate()
 	Mats.apply_skin(gun, skins.get(wid, skins.get("all", "Default")))
-	model.add_child(gun)
-	Hold.pose(model, gun, wid)
+	model.set_gun(gun, wid)
 
 
 func _make_tag() -> void:
@@ -152,15 +145,14 @@ func _set_alive(v: bool) -> void:
 	if v:
 		model.rotation = Vector3.ZERO
 		model.position = Vector3.ZERO
-		if gun != null:
-			Hold.pose(model, gun, gun_id)
+		model.revive()
 		model.visible = true
 		global_position = target_pos
 	else:
 		Sfx.play3d(game, global_position + Vector3(0, 1.0, 0), "bot_death", randf_range(0.9, 1.1))
+		model.die()
 		var tw := model.create_tween()
-		tw.tween_property(model, "rotation:x", deg_to_rad(-88.0), 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		tw.tween_interval(1.2)
+		tw.tween_interval(2.6)
 		tw.tween_callback(func():
 			if not alive:
 				model.visible = false)
@@ -198,10 +190,7 @@ func _physics_process(delta: float) -> void:
 	# 歩くアニメーション
 	var hs := Vector2(velocity.x, velocity.z).length()
 	anim_t += delta * hs * 2.2
-	var k := clampf(hs / 5.0, 0.0, 1.0)
-	var sw := sin(anim_t) * k * 0.6
-	Hold.legs(model, sw, crouching)
-	model.position.y = (-0.4 if crouching else absf(sin(anim_t)) * 0.03 * k)
+	model.move(velocity, crouching, delta)
 	var ph := int(anim_t / PI)
 	if ph != _step_phase:
 		_step_phase = ph

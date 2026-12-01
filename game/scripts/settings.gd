@@ -3,8 +3,8 @@ extends Node
 
 const SKINS := ["Default", "Woodland", "Digital", "Carbon", "Neon", "Ice", "Gold", "Lava", "Galaxy", "Prism"]
 const QUALITY_NAMES := ["低", "中", "高", "ウルトラ"]
-const DIFF_NAMES := ["かんたん", "ふつう", "むずかしい"]
-const BRIGHT_NAMES := ["ふつう", "明るい", "とても明るい"]
+const DIFF_NAMES := ["イージー", "ノーマル", "ハード"]
+const BRIGHT_NAMES := ["標準", "明るめ", "最大"]
 const PATH := "user://settings.cfg"
 
 var skin: String = "Default"

@@ -44,12 +44,12 @@ const SKIN_DEFS := {
 		"poly": {"std": [Color(0.028, 0.029, 0.031), 0.0, 0.62]},
 		"accent": {"std": [Color(0.33, 0.27, 0.19), 0.0, 0.55]},
 		"blade": {"std": [Color(0.62, 0.64, 0.67), 1.0, 0.16]}},
-	"Woodland": {"name": "もりのめいさい", "rarity": 1, "glow": Color(0.45, 1.0, 0.3),
+	"Woodland": {"name": "ウッドランド迷彩", "rarity": 1, "glow": Color(0.45, 1.0, 0.3),
 		"metal": {"std": [Color(0.06, 0.065, 0.05), 1.0, 0.45]},
 		"poly": {"pattern": 9, "color_a": Color(0.09, 0.11, 0.06), "color_b": Color(0.2, 0.17, 0.1), "color_c": Color(0.04, 0.05, 0.035), "color_d": Color(0.3, 0.27, 0.18), "metal": 0.0, "rough": 0.7, "scale": 7.0},
 		"accent": {"pattern": 9, "color_a": Color(0.2, 0.17, 0.1), "color_b": Color(0.09, 0.11, 0.06), "color_c": Color(0.3, 0.27, 0.18), "color_d": Color(0.04, 0.05, 0.035), "metal": 0.0, "rough": 0.7, "scale": 7.0},
 		"blade": {"std": [Color(0.3, 0.3, 0.28), 1.0, 0.4]}},
-	"Digital": {"name": "デジタルめいさい", "rarity": 1, "glow": Color(0.2, 0.7, 1.0),
+	"Digital": {"name": "デジタル迷彩", "rarity": 1, "glow": Color(0.2, 0.7, 1.0),
 		"metal": {"std": [Color(0.05, 0.06, 0.075), 1.0, 0.4]},
 		"poly": {"pattern": 4, "color_a": Color(0.12, 0.16, 0.22), "color_b": Color(0.05, 0.07, 0.1), "color_c": Color(0.28, 0.33, 0.4), "color_d": Color(0.02, 0.025, 0.03), "metal": 0.0, "rough": 0.6, "scale": 70.0},
 		"accent": {"pattern": 4, "color_a": Color(0.28, 0.33, 0.4), "color_b": Color(0.12, 0.16, 0.22), "color_c": Color(0.05, 0.07, 0.1), "color_d": Color(0.5, 0.55, 0.6), "metal": 0.0, "rough": 0.6, "scale": 70.0},
@@ -223,7 +223,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_back;
 uniform vec4 rim_color : source_color = vec4(1.0, 0.2, 0.1, 1.0);
 uniform float strength = 1.5;
 void fragment() {
-	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
+	float f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.2);
 	ALBEDO = rim_color.rgb * f * strength;
 }"""
 	var m := ShaderMaterial.new()
@@ -246,7 +246,7 @@ static func apply_bot(root: Node, team: String, enemy := false) -> void:
 	var tc := team_color(team)
 	var key := "bot/%s/%s" % [team, enemy]
 	if not _cache.has(key):
-		var r := rim(tc.lightened(0.2), 1.8 if enemy else 0.7)
+		var r := rim(tc.lightened(0.2), 1.25 if enemy else 0.35)
 		var set_rim := func(m: Material) -> Material:
 			m.next_pass = r
 			return m
@@ -260,21 +260,28 @@ static func apply_bot(root: Node, team: String, enemy := false) -> void:
 	var ms: Dictionary = _cache[key]
 	for s in surfaces(root):
 		var nm: String = s[2]
-		var m: Material = ms["armor"]
-		if nm.begins_with("C_"):
-			# キャラの服・はだ・かみの色はそのまま（ふちの光だけたす）
-			if not ms.has(nm):
+		var m: Material
+		if not nm.begins_with("Bot_"):
+			# キャラの服・はだ・かみの色はそのまま（チームの色の ふちの光だけたす）
+			var key2 := "own/" + nm + "/" + str(s[0].mesh.get_instance_id()) + "/" + str(s[1])
+			if not ms.has(key2):
 				var orig: Material = s[0].mesh.surface_get_material(s[1])
 				var dup: Material = orig.duplicate() if orig != null else std(Color(0.5, 0.5, 0.5), 0.0, 0.6)
+				if dup is BaseMaterial3D:
+					# Quaternius のモデルは つやが強めなので、少しおさえる
+					(dup as BaseMaterial3D).roughness = maxf((dup as BaseMaterial3D).roughness, 0.62)
+					(dup as BaseMaterial3D).metallic_specular = 0.35
 				dup.next_pass = ms["_rim"]
-				ms[nm] = dup
-			m = ms[nm]
+				ms[key2] = dup
+			m = ms[key2]
 		elif nm.begins_with("Bot_team"):
 			m = ms["team"]
 		elif nm.begins_with("Bot_glow"):
 			m = ms["glow"]
 		elif nm.begins_with("Bot_joint"):
 			m = ms["joint"]
+		else:
+			m = ms["armor"]
 		s[0].set_surface_override_material(s[1], m)
 
 

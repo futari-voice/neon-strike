@@ -41,7 +41,7 @@ func _ready() -> void:
 
 ## ロビーの右下に出す文字
 func label() -> String:
-	return "v" + version if build > 0 else "開発版"
+	return "v" + version if build > 0 else "DEV BUILD"
 
 
 func has_update() -> bool:
@@ -148,7 +148,7 @@ func _download_exe(target := "") -> void:
 	# このフォルダに書きこめるか ためす（書けないときはサイトをひらく）
 	var f := FileAccess.open(_new_path, FileAccess.WRITE)
 	if f == null:
-		failed.emit("このフォルダには 自動でアップデートできません。サイトから ダウンロードしてね")
+		failed.emit("このフォルダには書き込めないため、自動アップデートできません。公式サイトからダウンロードしてください")
 		OS.shell_open(SITE)
 		return
 	f.close()
@@ -160,7 +160,7 @@ func _download_exe(target := "") -> void:
 	add_child(_dl)
 	_dl.request_completed.connect(_on_exe_done)
 	if _dl.request(str(latest.get("exe", DL_BASE + "NeonStrike.exe"))) != OK:
-		_fail("ダウンロードを はじめられませんでした")
+		_fail("ダウンロードを開始できませんでした")
 		return
 	set_process(true)
 
@@ -181,7 +181,7 @@ func _on_exe_done(result: int, code: int, _h: PackedStringArray, _b: PackedByteA
 		size = f.get_length()
 		f.close()
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or size < MIN_EXE_SIZE:
-		_fail("ダウンロードに しっぱいしました（%d / %d）" % [result, code])
+		_fail("ダウンロードに失敗しました（%d / %d）" % [result, code])
 		return
 	progress.emit(1.0)
 	ready_to_restart.emit()
@@ -199,7 +199,7 @@ func restart() -> void:
 			get_tree().quit()
 			return
 		await get_tree().create_timer(0.5).timeout
-	_fail("入れかえに しっぱいしました。サイトから ダウンロードしてね")
+	_fail("ファイルの置き換えに失敗しました。公式サイトからダウンロードしてください")
 	OS.shell_open(SITE)
 
 

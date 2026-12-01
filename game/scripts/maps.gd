@@ -4,7 +4,7 @@ class_name Maps
 
 const LIST := ["city", "harbor", "snow", "ruins"]
 const NAMES := {"city": "ネオンシティ", "harbor": "ナイトハーバー", "snow": "スノーベース", "ruins": "サンセット遺跡"}
-const DESC := {"city": "夜のネオン街", "harbor": "夜の港・コンテナ", "snow": "雪の基地・雪がふる", "ruins": "夕やけの砂の遺跡"}
+const DESC := {"city": "夜のネオン街", "harbor": "コンテナが並ぶ夜の港", "snow": "雪原の軍事基地", "ruins": "夕暮れの砂漠遺跡"}
 
 static var _mats := {}
 static var rng := RandomNumberGenerator.new()

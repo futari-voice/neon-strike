@@ -31,7 +31,7 @@ func show_menu(online := false) -> void:
 func start_online(room: String) -> void:
 	# 部屋に入って、メンバー表がとどいたら試合を始める
 	_clear()
-	_show_loading("部屋に入っています…")
+	_show_loading("接続中…")
 	Net.join_room(room, Settings.skins_string())
 	var t := 0.0
 	while Net.room_state != "in" and t < 10.0:
@@ -83,7 +83,7 @@ func start_game(mode := "5v5", map := "random") -> void:
 	loading.add_child(bg)
 	var l := Label.new()
 	l.add_theme_font_override("font", Settings.font_head)
-	l.text = "よみこみ中…"
+	l.text = "読み込み中…"
 	l.add_theme_font_size_override("font_size", 40)
 	l.add_theme_color_override("font_color", Color(0.0, 0.9, 1.0))
 	l.set_anchors_preset(Control.PRESET_CENTER)

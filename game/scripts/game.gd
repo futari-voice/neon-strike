@@ -49,6 +49,13 @@ var is_host := true
 var avatars := {}   # 人間のプレイヤー（ID → Avatar）
 var puppets := {}   # ホスト以外が見るボット（ボットID → Avatar）
 var bot_seq := 0
+var used_names := {}
+# ボットの名前（ほかのプレイヤーっぽい名前）
+const NAME_POOL := ["Kaito", "nyanta", "SHIRO", "Riku_07", "mochi", "Yuto", "R4VEN", "hinata", "ZER0", "Kuro",
+	"tsubasa", "Ghost", "blaze", "ayaka", "NOVA", "sora_jp", "KITSUNE", "Haru", "Ren", "yamato", "ichigo",
+	"Akira", "nekomata", "Daichi", "MIZU", "Kenji", "rin", "STORM", "Yuki", "taiga", "momo", "Saber",
+	"Hikaru", "kaze", "Jin", "Natsu", "Ryo", "Aster", "Kei", "mint", "Sakuya", "tofu", "Vanta", "hayabusa",
+	"Kou", "Rei", "matcha", "Orion", "Shun", "Lumi"]
 var send_t := 0.0
 var host_t := 0.0
 const ROLES := ["rifle", "rusher", "sniper", "rifle", "rusher"]
@@ -96,10 +103,10 @@ func _ready() -> void:
 		hud.countdown("GO!")
 		Sfx.play(hud, "go")
 		Music.play("bgm_battle", 0.3)
-		hud.center_msg("オンライン %s ・ %s！ 先に%d人たおしたチームの勝ち" % [cfg["name"], Maps.NAMES[map_id], score_limit], 3.5)
+		hud.center_msg("%s  |  %s\n%dキル先取" % [cfg["name"], Maps.NAMES[map_id], score_limit], 3.5)
 	else:
 		_sync_bots()
-		hud.center_msg("%s ・ %s！ 先に%d人たおしたチームの勝ち" % [cfg["name"], Maps.NAMES[map_id], score_limit], 3.5)
+		hud.center_msg("%s  |  %s\n%dキル先取" % [cfg["name"], Maps.NAMES[map_id], score_limit], 3.5)
 		_countdown()
 
 
@@ -145,9 +152,9 @@ func _sync_bots() -> void:
 			b.queue_free()
 		while have.size() < want:
 			bot_seq += 1
-			var nm := ("ブルー%d" if t == "blue" else "レッド%d") % (have.size() + 1)
+			var nm := _bot_name()
 			if online:
-				nm = "BOT " + nm
+				nm = "[BOT] " + nm
 			var b := Bot.new()
 			# ホストごとにちがう名前にして、ホストが交代してもかぶらないようにする
 			b.bot_id = "b%s%d" % [Net.my_id.left(4) if online else "", bot_seq]
@@ -155,6 +162,16 @@ func _sync_bots() -> void:
 			b.setup(self, t, nm, ROLES[have.size() % ROLES.size()])
 			respawn(b)
 			have.append(b)
+
+
+func _bot_name() -> String:
+	var pool := NAME_POOL.filter(func(n): return not used_names.has(n))
+	if pool.is_empty():
+		used_names.clear()
+		pool = NAME_POOL.duplicate()
+	var nm: String = pool[randi() % pool.size()]
+	used_names[nm] = true
+	return nm
 
 
 func _add_bot(t: String, nm: String, role: String) -> void:
@@ -245,14 +262,14 @@ func _apply_kill(info: Dictionary, by_me: bool, me_victim: bool) -> void:
 		score[kteam] += 1
 	hud.killfeed(info["k"], info["kt"], info["v"], info["vt"], info["w"], info["h"])
 	if by_me:
-		hud.center_msg("たおした！" + ("  ヘッドショット！" if info["h"] else ""), 1.2)
+		hud.center_msg(("HEADSHOT  " if info["h"] else "ELIMINATED  ") + str(info["v"]), 1.2)
 		Sfx.play(hud, "kill", 1.0, -2.0)
 		my_kills += 1
 		if info["h"]:
 			my_heads += 1
 		var wid := "AR_Rifle"
 		for w in Player.WEAPONS:
-			if w["name"] == info["w"]:
+			if w["short"] == info["w"] or w["name"] == info["w"]:
 				wid = w["id"]
 		for q in Profile.note_kill(wid, info["h"]):
 			hud.quest_done(q)
@@ -295,7 +312,7 @@ func _vec(a: Array) -> Vector3:
 func _on_room_closed(reason: String) -> void:
 	running = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	hud.center_msg("サーバーとの接続が切れました" if reason != "full" else "部屋がいっぱいでした", 5.0)
+	hud.center_msg("サーバーから切断されました" if reason != "full" else "ルームが満員です", 5.0)
 	get_tree().create_timer(2.5).timeout.connect(func(): back_to_menu())
 
 
@@ -311,10 +328,10 @@ func _on_room_update() -> void:
 			add_child(a)
 			a.setup(self, id, m["name"], m["team"], false, m.get("skins", ""))
 			avatars[id] = a
-			hud.center_msg("%s が入ってきた！" % m["name"], 2.0)
+			hud.center_msg("%s が参加しました" % m["name"], 2.0)
 	for id in avatars.keys():
 		if not ids.has(id):
-			hud.center_msg("%s がぬけた" % avatars[id].display_name, 2.0)
+			hud.center_msg("%s が退出しました" % avatars[id].display_name, 2.0)
 			avatars[id].queue_free()
 			avatars.erase(id)
 	var was_host := is_host
@@ -331,7 +348,7 @@ func _on_room_update() -> void:
 			b.respawn_at(p.global_position, p.rotation.y)
 			p.queue_free()
 		puppets.clear()
-		hud.center_msg("ホストになりました", 2.0)
+		hud.center_msg("ホストが移行しました", 2.0)
 	_sync_bots()
 
 

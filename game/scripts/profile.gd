@@ -27,17 +27,17 @@ const TIERS := [
 ]
 const DIVS := ["III", "II", "I"]
 const QUEST_POOL := [
-	{"id": "kills", "text": "てきを %d 人たおす", "goals": [10, 15, 20], "ev": "kill"},
-	{"id": "heads", "text": "ヘッドショットで %d 人たおす", "goals": [3, 5], "ev": "head"},
-	{"id": "wins", "text": "試合に %d 回勝つ", "goals": [1, 2], "ev": "win"},
-	{"id": "play", "text": "試合を %d 回あそぶ", "goals": [2, 3], "ev": "match"},
-	{"id": "ar", "text": "アサルトで %d 人たおす", "goals": [8], "ev": "kill_AR_Rifle"},
-	{"id": "sg", "text": "ショットガンで %d 人たおす", "goals": [5], "ev": "kill_Shotgun"},
-	{"id": "sr", "text": "スナイパーで %d 人たおす", "goals": [3], "ev": "kill_Sniper"},
-	{"id": "kn", "text": "ナイフで %d 人たおす", "goals": [1], "ev": "kill_Knife"},
-	{"id": "duo", "text": "2v2 を %d 回あそぶ", "goals": [1, 2], "ev": "match_2"},
-	{"id": "big", "text": "5v5 を %d 回あそぶ", "goals": [1, 2], "ev": "match_5"},
-	{"id": "rank", "text": "ランクを %d 回あそぶ", "goals": [1], "ev": "match_rank"},
+	{"id": "kills", "text": "敵を%d体キル", "goals": [10, 15, 20], "ev": "kill"},
+	{"id": "heads", "text": "ヘッドショットで%dキル", "goals": [3, 5], "ev": "head"},
+	{"id": "wins", "text": "%d回勝利する", "goals": [1, 2], "ev": "win"},
+	{"id": "play", "text": "%d試合プレイする", "goals": [2, 3], "ev": "match"},
+	{"id": "ar", "text": "アサルトライフルで%dキル", "goals": [8], "ev": "kill_AR_Rifle"},
+	{"id": "sg", "text": "ショットガンで%dキル", "goals": [5], "ev": "kill_Shotgun"},
+	{"id": "sr", "text": "スナイパーライフルで%dキル", "goals": [3], "ev": "kill_Sniper"},
+	{"id": "kn", "text": "ナイフで%dキル", "goals": [1], "ev": "kill_Knife"},
+	{"id": "duo", "text": "2v2を%d試合プレイ", "goals": [1, 2], "ev": "match_2"},
+	{"id": "big", "text": "5v5を%d試合プレイ", "goals": [1, 2], "ev": "match_5"},
+	{"id": "rank", "text": "ランクマッチを%d試合プレイ", "goals": [1], "ev": "match_rank"},
 ]
 
 var xp := 0
@@ -183,7 +183,7 @@ static func item_rarity(weapon: String, skin: String) -> int:
 static func item_kind(weapon: String, skin: String) -> String:
 	# タイルの上に出す小さい文字（ぶきの名前・キャラのしゅるい）
 	if weapon == "Char":
-		return "キャラ・" + Chars.DEFS[skin]["kind"]
+		return "キャラクター"
 	var i := WEAPON_IDS.find(weapon)
 	return Player.WEAPONS[i]["name"] if i >= 0 else weapon
 
