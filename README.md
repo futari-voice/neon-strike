@@ -52,4 +52,5 @@ GitHub の **Actions** が自動で作って、**Releases** と **ダウンロ�
 ## フォント・音
 
 - フォント：Orbitron / Dela Gothic One / M PLUS 1p（SIL Open Font License）
-- BGM・効果音：`tools/gen_audio.py` でプログラム合成したオリジナル
+- 効果音：CC0 の録音（Freesound / Kenney）を `tools/make_sfx.py` で加工
+- BGM：オリジナル曲を GeneralUser GS 音源で演奏（`tools/make_music.py`）。くわしくは `game/audio/CREDITS.md`
