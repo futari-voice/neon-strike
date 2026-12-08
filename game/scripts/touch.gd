@@ -100,22 +100,63 @@ func _input(e: InputEvent) -> void:
 
 
 func _draw() -> void:
-	var font := get_theme_default_font()
 	# スティック
 	var base := joy_center if joy_id >= 0 else Vector2(size.y * 0.25, size.y * 0.72)
 	var rad := size.y * 0.12
-	draw_circle(base, rad, Color(1, 1, 1, 0.08))
-	draw_arc(base, rad, 0, TAU, 48, Color(1, 1, 1, 0.35), 2.0)
+	draw_circle(base, rad, Color(0.01, 0.015, 0.04, 0.35))
+	draw_arc(base, rad, 0, TAU, 48, Color(1, 1, 1, 0.3), 2.0, true)
 	var knob := base + move_vec * rad
-	draw_circle(knob, rad * 0.42, Color(0.0, 0.85, 1.0, 0.45))
-	# ボタン
+	draw_circle(knob, rad * 0.42, Color(0.0, 0.85, 1.0, 0.5))
+	draw_arc(knob, rad * 0.42, 0, TAU, 32, Color(0.6, 1.0, 1.0, 0.8), 2.0, true)
+	# ボタン：まるい板 ＋ 線のアイコン（文字より見てすぐわかる）
 	for k in buttons:
 		var b: Array = buttons[k]
+		var c: Vector2 = b[0]
+		var r: float = b[1]
 		var on: bool = (k == "fire" and fire_held) or (k == "aim" and aim_on) or (k == "crouch" and crouch_on)
-		var col := Color(1.0, 0.2, 0.5, 0.45) if k == "fire" else Color(1, 1, 1, 0.12)
+		var fill := Color(0.01, 0.015, 0.04, 0.42)
+		var ring := Color(1, 1, 1, 0.45)
+		if k == "fire":
+			fill = Color(1.0, 0.3, 0.72, 0.42)
+			ring = Color(1.0, 0.6, 0.85, 0.85)
 		if on:
-			col = Color(0.0, 0.85, 1.0, 0.55)
-		draw_circle(b[0], b[1], col)
-		draw_arc(b[0], b[1], 0, TAU, 40, Color(1, 1, 1, 0.5), 2.0)
-		var fs := int(b[1] * 0.42)
-		draw_string(font, b[0] + Vector2(-b[1], fs * 0.35), b[2], HORIZONTAL_ALIGNMENT_CENTER, b[1] * 2.0, fs, Color(1, 1, 1, 0.9))
+			fill = Color(0.0, 0.85, 1.0, 0.5)
+			ring = Color(0.7, 1.0, 1.0, 0.95)
+		draw_circle(c, r, fill)
+		draw_arc(c, r, 0, TAU, 48, ring, 2.5, true)
+		_icon(k, c, r * 0.46, Color(1, 1, 1, 0.95))
+
+
+func _icon(k: String, c: Vector2, s: float, col: Color) -> void:
+	var w := maxf(2.5, s * 0.16)
+	match k:
+		"fire":
+			draw_arc(c, s * 0.72, 0, TAU, 32, col, w, true)
+			for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+				draw_line(c + d * s * 0.35, c + d * s * 1.05, col, w, true)
+		"aim":
+			draw_arc(c, s * 0.8, 0, TAU, 32, col, w, true)
+			draw_circle(c, s * 0.18, col)
+		"jump":
+			_chev(c + Vector2(0, s * 0.25), s, -1.0, col, w)
+			draw_line(c + Vector2(-s * 0.7, s * 0.8), c + Vector2(s * 0.7, s * 0.8), col, w, true)
+		"crouch":
+			_chev(c - Vector2(0, s * 0.25), s, 1.0, col, w)
+			draw_line(c + Vector2(-s * 0.7, s * 0.8), c + Vector2(s * 0.7, s * 0.8), col, w, true)
+		"reload":
+			draw_arc(c, s * 0.7, -PI * 0.15, PI * 1.45, 28, col, w, true)
+			var tip := c + Vector2(cos(-PI * 0.15), sin(-PI * 0.15)) * s * 0.7
+			draw_colored_polygon(PackedVector2Array([tip + Vector2(-s * 0.35, -s * 0.05), tip + Vector2(s * 0.3, -s * 0.15), tip + Vector2(0, s * 0.35)]), col)
+		"switch":
+			draw_line(c + Vector2(-s * 0.8, -s * 0.3), c + Vector2(s * 0.8, -s * 0.3), col, w, true)
+			draw_line(c + Vector2(s * 0.8, -s * 0.3), c + Vector2(s * 0.4, -s * 0.7), col, w, true)
+			draw_line(c + Vector2(s * 0.8, s * 0.3), c + Vector2(-s * 0.8, s * 0.3), col, w, true)
+			draw_line(c + Vector2(-s * 0.8, s * 0.3), c + Vector2(-s * 0.4, s * 0.7), col, w, true)
+		"pause":
+			draw_rect(Rect2(c + Vector2(-s * 0.55, -s * 0.6), Vector2(s * 0.38, s * 1.2)), col)
+			draw_rect(Rect2(c + Vector2(s * 0.17, -s * 0.6), Vector2(s * 0.38, s * 1.2)), col)
+
+
+func _chev(c: Vector2, s: float, dir: float, col: Color, w: float) -> void:
+	# dir = -1 で上向き、+1 で下向き
+	draw_polyline(PackedVector2Array([c + Vector2(-s * 0.7, -dir * s * 0.3), c + Vector2(0, dir * s * 0.4), c + Vector2(s * 0.7, -dir * s * 0.3)]), col, w, true)

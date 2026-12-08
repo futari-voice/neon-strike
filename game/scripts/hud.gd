@@ -17,6 +17,10 @@ var hp_bar: Bar
 var hp_label: Label
 var ammo_label: Label
 var weapon_label: Label
+var ammo_max: Label
+var hp_plate: PanelContainer
+var ammo_plate: PanelContainer
+var goal_label: Label
 var feed: VBoxContainer
 var center: Label
 var death_panel: Control
@@ -24,6 +28,8 @@ var death_label: Label
 var pause_panel: Control
 var end_panel: Control
 var end_title: Label
+var end_card: PanelContainer
+var end_kicker: Label
 var end_score: Label
 var end_rewards: RichTextLabel
 var quest_toast: Label
@@ -82,52 +88,104 @@ void fragment() {
 	radar.size = Vector2(240, 160)
 	root.add_child(radar)
 
-	# 上：点数と時間
+	# 上：点数と時間（チームの色のプレート）
 	var top := HBoxContainer.new()
 	top.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	top.position = Vector2(-170, 12)
-	top.custom_minimum_size = Vector2(340, 50)
+	top.position = Vector2(-160, 10)
+	top.custom_minimum_size = Vector2(320, 58)
 	top.alignment = BoxContainer.ALIGNMENT_CENTER
-	top.add_theme_constant_override("separation", 22)
+	top.add_theme_constant_override("separation", 0)
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(top)
-	score_blue = _label("0", 40, Mats.team_color("blue").lightened(0.3), Settings.font_num)
-	timer_label = _label("8:00", 28, Color(0.9, 0.9, 0.95), Settings.font_num)
-	score_red = _label("0", 40, Mats.team_color("red").lightened(0.3), Settings.font_num)
-	top.add_child(score_blue)
-	top.add_child(timer_label)
-	top.add_child(score_red)
+	var bp := _plate(Mats.team_color("blue").darkened(0.15), Vector2(84, 54), true)
+	score_blue = _label("0", 34, Color.WHITE, Settings.font_num)
+	score_blue.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bp.add_child(score_blue)
+	top.add_child(bp)
+	var mid := PanelContainer.new()
+	var ms := UI.box(Color(0.02, 0.025, 0.05, 0.85), Color(0, 0, 0, 0), 0, 0)
+	ms.set_content_margin_all(4)
+	ms.content_margin_left = 14
+	ms.content_margin_right = 14
+	mid.add_theme_stylebox_override("panel", ms)
+	mid.custom_minimum_size = Vector2(130, 54)
+	mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mv := VBoxContainer.new()
+	mv.alignment = BoxContainer.ALIGNMENT_CENTER
+	mv.add_theme_constant_override("separation", -2)
+	mid.add_child(mv)
+	timer_label = _label("8:00", 26, Color.WHITE, Settings.font_num)
+	timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mv.add_child(timer_label)
+	goal_label = _label("", 12, UI.SUB, null)
+	goal_label.add_theme_constant_override("outline_size", 3)
+	goal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mv.add_child(goal_label)
+	top.add_child(mid)
+	var rp := _plate(Mats.team_color("red").darkened(0.15), Vector2(84, 54), false)
+	score_red = _label("0", 34, Color.WHITE, Settings.font_num)
+	score_red.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rp.add_child(score_red)
+	top.add_child(rp)
 
-	# 左下：体力
+	# 左下：体力（プレート）
+	hp_plate = PanelContainer.new()
+	hp_plate.add_theme_stylebox_override("panel", _hud_box())
+	hp_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(hp_plate)
+	_place(hp_plate, 24, -96, 300, 72)
+	var hh := HBoxContainer.new()
+	hh.add_theme_constant_override("separation", 12)
+	hp_plate.add_child(hh)
+	var hv := VBoxContainer.new()
+	hv.add_theme_constant_override("separation", -4)
+	hv.custom_minimum_size = Vector2(70, 0)
+	hh.add_child(hv)
+	var hpt := _label("HP", 12, UI.SUB, Settings.font_num)
+	hpt.add_theme_constant_override("outline_size", 0)
+	hv.add_child(hpt)
+	hp_label = _label("100", 34, Color.WHITE, Settings.font_num)
+	hv.add_child(hp_label)
 	hp_bar = Bar.new()
-	hp_bar.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	hp_bar.position = Vector2(28, -60)
-	hp_bar.size = Vector2(260, 18)
-	root.add_child(hp_bar)
-	hp_label = _label("100", 26, Color.WHITE, Settings.font_num)
-	hp_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	hp_label.position = Vector2(28, -100)
-	root.add_child(hp_label)
+	hp_bar.custom_minimum_size = Vector2(186, 16)
+	hp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hh.add_child(hp_bar)
 
-	# 右下：弾
-	ammo_label = _label("30 / 30", 38, Color.WHITE, Settings.font_num)
-	ammo_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ammo_label.position = Vector2(-300, -78)
-	ammo_label.size = Vector2(270, 50)
-	root.add_child(ammo_label)
-	weapon_label = _label("アサルトライフル", 22, Color(0.0, 0.85, 1.0))
-	weapon_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	# 右下：武器と弾（プレート）
+	ammo_plate = PanelContainer.new()
+	ammo_plate.add_theme_stylebox_override("panel", _hud_box())
+	ammo_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ammo_plate.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	ammo_plate.anchor_left = 1.0
+	ammo_plate.anchor_top = 1.0
+	ammo_plate.offset_left = -324
+	ammo_plate.offset_right = -24
+	ammo_plate.offset_top = -108
+	ammo_plate.offset_bottom = -24
+	root.add_child(ammo_plate)
+	var av := VBoxContainer.new()
+	av.add_theme_constant_override("separation", -2)
+	ammo_plate.add_child(av)
+	weapon_label = _label("アサルトライフル", 17, UI.CYAN)
+	weapon_label.add_theme_constant_override("outline_size", 3)
 	weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	weapon_label.position = Vector2(-300, -110)
-	weapon_label.size = Vector2(270, 30)
-	root.add_child(weapon_label)
+	av.add_child(weapon_label)
+	var ah := HBoxContainer.new()
+	ah.alignment = BoxContainer.ALIGNMENT_END
+	ah.add_theme_constant_override("separation", 8)
+	av.add_child(ah)
+	ammo_label = _label("30", 40, Color.WHITE, Settings.font_num)
+	ah.add_child(ammo_label)
+	ammo_max = _label("/ 30", 20, UI.SUB, Settings.font_num)
+	ammo_max.size_flags_vertical = Control.SIZE_SHRINK_END
+	ah.add_child(ammo_max)
 
 	# 右上：キルログ
 	feed = VBoxContainer.new()
 	feed.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	feed.position = Vector2(-420, 14)
-	feed.size = Vector2(400, 200)
+	feed.position = Vector2(-460, 14)
+	feed.size = Vector2(440, 200)
+	feed.add_theme_constant_override("separation", 4)
 	feed.alignment = BoxContainer.ALIGNMENT_BEGIN
 	feed.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(feed)
@@ -158,7 +216,10 @@ void fragment() {
 	pause_panel = _panel()
 	var pv := _menu_box(pause_panel, "PAUSED" if not game.online else "MENU")
 	pause_box = pv
-	pv.add_child(_button("再開", toggle_pause))
+	var resume := _button("再開", toggle_pause)
+	resume.theme_type_variation = "Primary"
+	resume.add_theme_font_override("font", Settings.font_head)
+	pv.add_child(resume)
 	pv.add_child(_button("ロビーに戻る", func(): game.back_to_menu()))
 	if game.cfg["ranked"]:
 		var warn := _label("ランクマッチ中に退出すると敗北扱いになります", 20, Color(1.0, 0.6, 0.4))
@@ -167,22 +228,30 @@ void fragment() {
 	pause_panel.visible = false
 
 	end_panel = _panel()
+	end_card = PanelContainer.new()
+	end_card.add_theme_stylebox_override("panel", UI.panel(UI.CYAN))
+	end_card.anchor_left = 0.5
+	end_card.anchor_right = 0.5
+	end_card.anchor_top = 0.5
+	end_card.anchor_bottom = 0.5
+	end_card.offset_left = -360
+	end_card.offset_right = 360
+	end_card.offset_top = -250
+	end_card.offset_bottom = 250
+	end_card.grow_vertical = Control.GROW_DIRECTION_BOTH
+	end_panel.add_child(end_card)
 	var ev := VBoxContainer.new()
-	ev.anchor_left = 0.5
-	ev.anchor_right = 0.5
-	ev.anchor_top = 0.5
-	ev.anchor_bottom = 0.5
-	ev.offset_left = -330
-	ev.offset_right = 330
-	ev.offset_top = -300
-	ev.offset_bottom = 300
 	ev.alignment = BoxContainer.ALIGNMENT_CENTER
 	ev.add_theme_constant_override("separation", 12)
-	end_panel.add_child(ev)
-	end_title = _label("", 60, Color(0.0, 0.9, 1.0), Settings.font_head)
+	end_card.add_child(ev)
+	end_kicker = _label("MATCH RESULT", 14, UI.SUB, Settings.font_num)
+	end_kicker.add_theme_constant_override("outline_size", 0)
+	end_kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ev.add_child(end_kicker)
+	end_title = _label("", 64, Color(0.0, 0.9, 1.0), Settings.font_title)
 	end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ev.add_child(end_title)
-	end_score = _label("", 34, Color.WHITE, Settings.font_num)
+	end_score = _label("", 40, Color.WHITE, Settings.font_num)
 	end_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ev.add_child(end_score)
 	end_rewards = RichTextLabel.new()
@@ -190,6 +259,7 @@ void fragment() {
 	end_rewards.fit_content = true
 	end_rewards.scroll_active = false
 	end_rewards.custom_minimum_size = Vector2(660, 0)
+	end_rewards.add_theme_font_size_override("normal_font_size", 22)
 	end_rewards.add_theme_font_override("normal_font", Settings.font_ui)
 	end_rewards.add_theme_font_size_override("normal_font_size", 24)
 	end_rewards.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
@@ -202,10 +272,15 @@ void fragment() {
 	ev.add_child(eh)
 	if not game.online:
 		var again := _button("もう一度プレイ", func(): game.main.start_game(game.mode))
-		again.custom_minimum_size = Vector2(300, 66)
+		again.custom_minimum_size = Vector2(300, 64)
+		again.theme_type_variation = "Primary"
+		again.add_theme_font_override("font", Settings.font_head)
 		eh.add_child(again)
 	var lobby := _button("ロビーに戻る", func(): game.back_to_menu())
-	lobby.custom_minimum_size = Vector2(300, 66)
+	lobby.custom_minimum_size = Vector2(300, 64)
+	if game.online:
+		lobby.theme_type_variation = "Primary"
+		lobby.add_theme_font_override("font", Settings.font_head)
 	eh.add_child(lobby)
 	end_panel.visible = false
 
@@ -222,12 +297,9 @@ void fragment() {
 
 	if Settings.is_mobile:
 		# スマホ：右下はボタンがあるので、弾の数は左下へ
-		for l in [ammo_label, weapon_label]:
-			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		_place(ammo_label, 300, -84, 270, 50)
-		_place(weapon_label, 300, -112, 270, 30)
-		_place(hp_bar, 28, -46, 260, 18)
-		_place(hp_label, 28, -84, 120, 36)
+		_place(hp_plate, 16, -84, 250, 68)
+		hp_bar.custom_minimum_size = Vector2(140, 14)
+		_place(ammo_plate, 276, -100, 210, 84)
 
 	countdown_label = _label("", 150, Color(0.0, 0.92, 1.0), Settings.font_title)
 	countdown_label.add_theme_color_override("font_outline_color", Color(1.0, 0.1, 0.6))
@@ -260,6 +332,32 @@ func _place(c: Control, x: float, y: float, w: float, h: float) -> void:
 	c.offset_bottom = y + h
 
 
+func _hud_box() -> StyleBoxFlat:
+	# 試合中のプレート：うすい黒＋左上を切る（景色が少しすけて見える）
+	var sb := UI.box(Color(0.015, 0.02, 0.045, 0.72), Color(1, 1, 1, 0.1), 1, 12)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 8
+	return sb
+
+
+func _plate(col: Color, sz: Vector2, left: bool) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := UI.box(Color(col.r, col.g, col.b, 0.92), col.lightened(0.4), 0, 0)
+	sb.corner_detail = 1
+	if left:
+		sb.corner_radius_bottom_left = 16
+	else:
+		sb.corner_radius_bottom_right = 16
+	sb.corner_radius_top_left = 0
+	sb.set_content_margin_all(4)
+	p.add_theme_stylebox_override("panel", sb)
+	p.custom_minimum_size = sz
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return p
+
+
 func _label(text: String, size: int, color: Color, font: Font = null) -> Label:
 	var l := Label.new()
 	if font != null:
@@ -275,7 +373,7 @@ func _label(text: String, size: int, color: Color, font: Font = null) -> Label:
 
 func _panel() -> Control:
 	var p := ColorRect.new()
-	p.color = Color(0.0, 0.0, 0.03, 0.6)
+	p.color = Color(0.005, 0.005, 0.02, 0.62)
 	p.set_anchors_preset(Control.PRESET_FULL_RECT)
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.add_child(p)
@@ -283,24 +381,33 @@ func _panel() -> Control:
 
 
 func _menu_box(parent: Control, title: String) -> VBoxContainer:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UI.panel(UI.CYAN))
+	card.anchor_left = 0.5
+	card.anchor_right = 0.5
+	card.anchor_top = 0.5
+	card.anchor_bottom = 0.5
+	card.offset_left = -230
+	card.offset_right = 230
+	card.offset_top = -190
+	card.offset_bottom = 190
+	card.grow_vertical = Control.GROW_DIRECTION_BOTH
+	parent.add_child(card)
 	var v := VBoxContainer.new()
-	v.set_anchors_preset(Control.PRESET_CENTER)
-	v.position = Vector2(-220, -170)
-	v.size = Vector2(440, 340)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 18)
-	var t := _label(title, 52, Color(0.0, 0.9, 1.0), Settings.font_head)
+	v.add_theme_constant_override("separation", 14)
+	card.add_child(v)
+	var t := _label(title, 44, UI.CYAN, Settings.font_title)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
-	parent.add_child(v)
 	return v
 
 
 func _button(text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(380, 66)
-	b.add_theme_font_size_override("font_size", 28)
+	b.custom_minimum_size = Vector2(400, 60)
+	b.add_theme_font_size_override("font_size", 24)
 	b.theme = Menu.make_theme()
 	b.pressed.connect(cb)
 	return b
@@ -318,14 +425,20 @@ func _process(delta: float) -> void:
 	hp_label.text = str(mini(int(ceil(p.hp)), 100))
 	var w: Dictionary = Player.WEAPONS[p.cur]
 	weapon_label.text = w["name"]
+	if goal_label.text == "":
+		goal_label.text = "%d キル先取" % int(game.cfg.get("limit", 50))
 	if w.get("melee", false):
 		ammo_label.text = "∞"
+		ammo_max.text = ""
 	elif p.reloading > 0.0:
-		ammo_label.text = "RELOADING"
+		ammo_label.text = "RELOAD"
+		ammo_max.text = ""
 	else:
-		ammo_label.text = "%d / %d" % [p.ammo[p.cur], w["mag"]]
+		ammo_label.text = str(p.ammo[p.cur])
+		ammo_max.text = "/ %d" % w["mag"]
+	ammo_label.add_theme_font_size_override("font_size", 26 if p.reloading > 0.0 else 40)
 	var low_ammo: bool = not w.get("melee", false) and p.reloading <= 0.0 and p.ammo[p.cur] <= int(w["mag"] * 0.3)
-	ammo_label.add_theme_color_override("font_color", Color(1.0, 0.3, 0.25) if low_ammo else Color.WHITE)
+	ammo_label.add_theme_color_override("font_color", UI.RED if low_ammo else (UI.GOLD if p.reloading > 0.0 else Color.WHITE))
 	if low_ammo and p.alive:
 		hint.text = ("RELOAD をタップ" if Settings.is_mobile else "[R]  リロード") if p.ammo[p.cur] > 0 else "弾切れ"
 	else:
@@ -416,30 +529,45 @@ func center_msg(text: String, sec := 1.5) -> void:
 
 
 func killfeed(kname: String, kteam: String, vname: String, vteam: String, wname: String, headshot: bool) -> void:
-	var r := RichTextLabel.new()
-	r.bbcode_enabled = true
-	r.fit_content = true
-	r.scroll_active = false
-	r.autowrap_mode = TextServer.AUTOWRAP_OFF
-	r.custom_minimum_size = Vector2(400, 0)
-	r.add_theme_font_override("normal_font", Settings.font_ui)
-	r.add_theme_font_size_override("normal_font_size", 20)
-	r.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	r.add_theme_constant_override("outline_size", 6)
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var kc := Mats.team_color(kteam).lightened(0.35).to_html(false)
-	var vc := Mats.team_color(vteam).lightened(0.35).to_html(false)
-	r.text = "[right][color=#%s]%s[/color]  [%s%s]  [color=#%s]%s[/color][/right]" % [kc, kname, wname, " ◎" if headshot else "", vc, vname]
-	feed.add_child(r)
-	feed.move_child(r, 0)
+	# 1行ずつ黒いプレートにのせて、明るい景色でも読めるように
+	var row := PanelContainer.new()
+	var mine := kname == "YOU" or vname == "YOU"
+	var sb := UI.box(Color(0.015, 0.02, 0.045, 0.72), Color(UI.PINK.r, UI.PINK.g, UI.PINK.b, 0.8) if mine else Color(0, 0, 0, 0), 1 if mine else 0, 8)
+	sb.content_margin_top = 3
+	sb.content_margin_bottom = 3
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	row.add_theme_stylebox_override("panel", sb)
+	row.size_flags_horizontal = Control.SIZE_SHRINK_END
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	row.add_child(h)
+	var kl := _label(kname, 18, Mats.team_color(kteam).lightened(0.4))
+	kl.add_theme_constant_override("outline_size", 3)
+	h.add_child(kl)
+	var wl := _label(wname, 14, UI.SUB, Settings.font_num)
+	wl.add_theme_constant_override("outline_size", 0)
+	wl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(wl)
+	if headshot:
+		var hs := _label("HS", 13, UI.GOLD, Settings.font_num)
+		hs.add_theme_constant_override("outline_size", 0)
+		hs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(hs)
+	var vl := _label(vname, 18, Mats.team_color(vteam).lightened(0.4))
+	vl.add_theme_constant_override("outline_size", 3)
+	h.add_child(vl)
+	feed.add_child(row)
+	feed.move_child(row, 0)
 	while feed.get_child_count() > 5:
 		var last := feed.get_child(feed.get_child_count() - 1)
 		feed.remove_child(last)
 		last.queue_free()
-	var tw := r.create_tween()
+	var tw := row.create_tween()
 	tw.tween_interval(5.0)
-	tw.tween_property(r, "modulate:a", 0.0, 0.6)
-	tw.tween_callback(r.queue_free)
+	tw.tween_property(row, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(row.queue_free)
 
 
 func show_death(kname: String) -> void:
@@ -464,7 +592,9 @@ func quest_done(text: String) -> void:
 
 func show_end(mine: int, theirs: int, rw := {}) -> void:
 	end_title.text = "VICTORY" if mine > theirs else ("DRAW" if mine == theirs else "DEFEAT")
-	end_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3) if mine > theirs else Color(0.8, 0.85, 1.0))
+	var tc: Color = UI.GOLD if mine > theirs else (UI.CYAN if mine == theirs else UI.RED)
+	end_title.add_theme_color_override("font_color", tc)
+	end_card.add_theme_stylebox_override("panel", UI.panel(tc))
 	end_score.text = "%d   -   %d" % [mine, theirs]
 	var t := "[center]"
 	if rw.has("rank_after"):
@@ -543,6 +673,7 @@ class ScopeOverlay extends Control:
 
 
 class Bar extends Control:
+	## 体力のバー：10こに区切って、へると黄色→赤
 	var value := 1.0:
 		set(v):
 			value = v
@@ -552,9 +683,21 @@ class Bar extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
-		var col := Color(0.2, 0.95, 0.6).lerp(Color(1.0, 0.25, 0.2), 1.0 - value)
-		draw_rect(Rect2(Vector2(2, 2), Vector2((size.x - 4) * value, size.y - 4)), col)
+		var n := 10
+		var gap := 3.0
+		var w := (size.x - gap * (n - 1)) / n
+		var col := Color(0.3, 1.0, 0.62)
+		if value < 0.6:
+			col = Color(1.0, 0.82, 0.3)
+		if value < 0.3:
+			col = Color(1.0, 0.33, 0.3)
+		for i in n:
+			var x := i * (w + gap)
+			var r := Rect2(Vector2(x, 0), Vector2(w, size.y))
+			draw_rect(r, Color(1, 1, 1, 0.1))
+			var f := clampf(value * n - i, 0.0, 1.0)
+			if f > 0.0:
+				draw_rect(Rect2(r.position, Vector2(w * f, size.y)), col)
 
 
 class Radar extends Control:
@@ -572,7 +715,9 @@ class Radar extends Control:
 		var g = hud.game
 		if g == null:
 			return
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.08, 0.7))
+		var cut := 14.0
+		var poly := PackedVector2Array([Vector2(cut, 0), Vector2(size.x, 0), Vector2(size.x, size.y - cut), Vector2(size.x - cut, size.y), Vector2(0, size.y), Vector2(0, cut)])
+		draw_colored_polygon(poly, Color(0.015, 0.02, 0.045, 0.78))
 		draw_rect(Rect2(Vector2(0, size.y * 0.5 - size.y * 0.19), Vector2(size.x * 0.09, size.y * 0.38)), Color(0.1, 0.3, 1.0, 0.35))
 		draw_rect(Rect2(Vector2(size.x * 0.91, size.y * 0.5 - size.y * 0.19), Vector2(size.x * 0.09, size.y * 0.38)), Color(1.0, 0.15, 0.1, 0.35))
 		for r in g.map_rects:
@@ -596,7 +741,9 @@ class Radar extends Control:
 			var d := Vector2(f.x, f.z).normalized()
 			var s := d.orthogonal()
 			draw_colored_polygon(PackedVector2Array([c + d * 9.0, c - d * 5.0 + s * 5.5, c - d * 2.0, c - d * 5.0 - s * 5.5]), Color.WHITE)
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.0, 0.85, 1.0, 0.8), false, 2.0)
+		var border := Array(poly)
+		border.append(poly[0])
+		draw_polyline(PackedVector2Array(border), Color(0.0, 0.85, 1.0, 0.55), 1.5, true)
 
 
 class DamageIndicator extends Control:

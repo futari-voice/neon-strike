@@ -1,12 +1,14 @@
 extends Node
 ## オンライン通信（サーバーとのやりとり）
-## Hub：名前・フレンド・招待・クイックマッチ ／ Room：試合中のメッセージ
+## Hub：名前・フレンド・招待・パーティ・クイックマッチ ／ Room：試合中のメッセージ
 
 signal hub_changed
 signal friends_changed
 signal info_received(msg: String, extra: String)
 signal invite_received(from_name: String, room: String)
-signal matched(room: String)
+signal matched(room: String, team: String, party: String)
+signal party_changed
+signal party_invite_received(from_name: String, party: String)
 signal room_update
 signal room_msg(m: Dictionary)
 signal room_closed(reason: String)
@@ -26,6 +28,15 @@ var my_code := ""
 var friends: Array = []
 var incoming: Array = []
 var outgoing: Array = []
+
+# パーティ（2人以上で「パーティ中」）
+var party_id := ""
+var party_leader := ""
+var party_mode := "5v5"
+var party_members: Array = []   # [{id, name, look, online, room, leader}]
+var party_invites: Array = []   # まだ返事していない招待 [{from, party}]
+var sent_look := ""
+var look_t := 0.0
 
 var room: WebSocketPeer
 var room_id := ""
@@ -137,6 +148,57 @@ func invite(id: String) -> void:
 	send_hub({"t": "invite", "to": id})
 
 
+# ------------------------------------------------------------ パーティ
+func in_party() -> bool:
+	return party_id != "" and party_members.size() >= 2
+
+
+func is_party_leader() -> bool:
+	return not in_party() or party_leader == my_id
+
+
+func party_invite(friend_id: String) -> void:
+	send_hub({"t": "party_invite", "to": friend_id})
+
+
+func party_join(pid: String) -> void:
+	_drop_invite(pid)
+	send_hub({"t": "party_join", "party": pid})
+
+
+func party_decline(pid: String) -> void:
+	_drop_invite(pid)
+	send_hub({"t": "party_decline", "party": pid})
+
+
+func party_leave() -> void:
+	send_hub({"t": "party_leave"})
+
+
+func party_kick(id: String) -> void:
+	send_hub({"t": "party_kick", "id": id})
+
+
+func set_party_mode(mode: String) -> void:
+	if in_party() and is_party_leader():
+		send_hub({"t": "party_mode", "mode": mode})
+
+
+func party_others() -> Array:
+	# 自分以外のなかま（入った順）
+	var out := []
+	for m in party_members:
+		if m["id"] != my_id:
+			out.append(m)
+	return out
+
+
+func _drop_invite(pid: String) -> void:
+	for i in range(party_invites.size() - 1, -1, -1):
+		if party_invites[i]["party"] == pid:
+			party_invites.remove_at(i)
+
+
 func _on_hub(m: Dictionary) -> void:
 	match m.get("t", ""):
 		"welcome":
@@ -146,6 +208,7 @@ func _on_hub(m: Dictionary) -> void:
 			my_name = m["name"]
 			my_code = m["code"]
 			hub_state = "online"
+			sent_look = ""
 			_save()
 			hub_changed.emit()
 			if room_id != "":
@@ -159,21 +222,43 @@ func _on_hub(m: Dictionary) -> void:
 			my_name = m["name"]
 			hub_changed.emit()
 		"match":
-			matched.emit(m["room"])
+			var tm = m.get("team")
+			var pt = m.get("party")
+			matched.emit(m["room"], tm if tm is String else "", pt if pt is String else "")
+		"party":
+			var pid = m.get("id")
+			if pid is String and pid != "":
+				party_id = pid
+				party_leader = str(m.get("leader", ""))
+				party_mode = str(m.get("mode", "5v5"))
+				party_members = m.get("members", [])
+			else:
+				if in_party() and m.get("kicked", false):
+					info_received.emit("party_kicked", "")
+				party_id = ""
+				party_leader = ""
+				party_members = []
+			party_changed.emit()
+		"party_invite":
+			var pid2 := str(m.get("party", ""))
+			_drop_invite(pid2)
+			party_invites.append({"from": m["from"]["name"], "party": pid2})
+			party_invite_received.emit(m["from"]["name"], pid2)
 		"invite":
 			invite_received.emit(m["from"]["name"], m["room"])
 		"info":
 			info_received.emit(m.get("msg", ""), m.get("name", ""))
 		"error":
-			info_received.emit("error_" + str(m.get("msg", "")), "")
+			var extra = m.get("name", m.get("n", ""))
+			info_received.emit("error_" + str(m.get("msg", "")), str(extra) if extra != null else "")
 
 
 # ------------------------------------------------------------ Room
-func join_room(id: String, skins: String) -> void:
+func join_room(id: String, skins: String, team := "", party := "") -> void:
 	leave_room()
 	room_id = id
 	room = WebSocketPeer.new()
-	var url := "%s/room/%s?id=%s&name=%s&skins=%s" % [server_url, id, my_id, my_name.uri_encode(), skins.uri_encode()]
+	var url := "%s/room/%s?id=%s&name=%s&skins=%s&team=%s&party=%s" % [server_url, id, my_id, my_name.uri_encode(), skins.uri_encode(), team, party]
 	room.connect_to_url(url)
 	room_state = "connecting"
 	room_host = ""
@@ -224,6 +309,14 @@ func _process(delta: float) -> void:
 		hub_state = "error"
 		hub_changed.emit()
 		retry_t = 3.0
+	# 見た目（キャラ）がかわったらパーティのなかまに知らせる
+	if hub_state == "online":
+		look_t -= delta
+		if look_t <= 0.0:
+			look_t = 1.0
+			if Settings.character != sent_look:
+				sent_look = Settings.character
+				send_hub({"t": "look", "look": sent_look})
 	if want_hub and hub_state == "error" and has_server():
 		retry_t -= delta
 		if retry_t <= 0.0:

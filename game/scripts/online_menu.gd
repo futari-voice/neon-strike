@@ -1,6 +1,6 @@
 class_name OnlineMenu
 extends Control
-## フレンドの画面：名前・フレンドコード・フレンド（クイックマッチはロビーのスタートから）
+## フレンドの画面：名前・フレンドコード・フレンド・パーティ招待（クイックマッチはロビーのスタートから）
 
 var menu: Node
 var status_label: Label
@@ -15,16 +15,13 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = Menu.make_theme()
 	var bg := ColorRect.new()
-	bg.color = Color(0.0, 0.0, 0.03, 0.72)
+	bg.color = Color(0.005, 0.005, 0.02, 0.8)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 	var panel := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.02, 0.03, 0.07, 0.95)
-	sb.border_color = Color(0.0, 0.85, 1.0, 0.8)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(14)
-	sb.set_content_margin_all(18)
+	var sb := UI.panel(UI.CYAN)
+	sb.bg_color = Color(0.03, 0.035, 0.075, 0.98)
+	sb.set_content_margin_all(22)
 	panel.add_theme_stylebox_override("panel", sb)
 	panel.custom_minimum_size = Vector2(1000, 600)
 	panel.anchor_left = 0.5
@@ -45,11 +42,10 @@ func _ready() -> void:
 	left.custom_minimum_size = Vector2(440, 0)
 	left.add_theme_constant_override("separation", 10)
 	root.add_child(left)
-	var title := _label("フレンド", 36, Color(0.0, 0.92, 1.0), Settings.font_head)
-	left.add_child(title)
-	status_label = _label("", 18, Color(0.7, 0.8, 0.9))
+	left.add_child(UI.heading("PROFILE", "プロフィール", UI.CYAN))
+	status_label = _label("", 17, UI.SUB)
 	left.add_child(status_label)
-	left.add_child(_label("プレイヤー名", 18, Color(0.8, 0.85, 0.95)))
+	left.add_child(_label("プレイヤー名", 16, UI.SUB))
 	var nh := HBoxContainer.new()
 	name_edit = LineEdit.new()
 	name_edit.text = Net.my_name
@@ -59,10 +55,14 @@ func _ready() -> void:
 	nh.add_child(name_edit)
 	nh.add_child(_btn("変更", func(): Net.set_player_name(name_edit.text), Vector2(110, 48)))
 	left.add_child(nh)
-	left.add_child(_label("フレンドコード", 18, Color(0.8, 0.85, 0.95)))
-	code_label = _label("------", 44, Color(1.0, 0.85, 0.3), Settings.font_num)
-	left.add_child(code_label)
-	var tip := _label("ほかのプレイヤーと対戦するには、ロビーで「対戦相手：オンライン」を選んでマッチを開始します。", 17, Color(0.75, 0.85, 0.95))
+	left.add_child(_label("フレンドコード（友だちに教えよう）", 16, UI.SUB))
+	var cp := PanelContainer.new()
+	cp.add_theme_stylebox_override("panel", UI.box(Color(0.12, 0.09, 0.02, 0.9), Color(UI.GOLD.r, UI.GOLD.g, UI.GOLD.b, 0.6), 1, 10))
+	code_label = _label("------", 40, UI.GOLD, Settings.font_num)
+	code_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cp.add_child(code_label)
+	left.add_child(cp)
+	var tip := _label("フレンドを「パーティ」に招待すると、いっしょに同じチームで対戦できます。リーダーがロビーで PLAY を押すとスタート。", 16, UI.SUB)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip.custom_minimum_size = Vector2(440, 0)
 	left.add_child(tip)
@@ -77,7 +77,7 @@ func _ready() -> void:
 	right.custom_minimum_size = Vector2(500, 0)
 	right.add_theme_constant_override("separation", 10)
 	root.add_child(right)
-	right.add_child(_label("フレンド", 30, Color(1.0, 0.5, 0.8), Settings.font_head))
+	right.add_child(UI.heading("FRIENDS", "フレンド", UI.PINK))
 	var ah := HBoxContainer.new()
 	add_edit = LineEdit.new()
 	add_edit.placeholder_text = "フレンドコードを入力"
@@ -85,9 +85,11 @@ func _ready() -> void:
 	add_edit.custom_minimum_size = Vector2(330, 48)
 	add_edit.add_theme_font_size_override("font_size", 22)
 	ah.add_child(add_edit)
-	ah.add_child(_btn("追加", func():
+	var addb := _btn("追加", func():
 		Net.add_friend(add_edit.text)
-		add_edit.text = "", Vector2(150, 48)))
+		add_edit.text = "", Vector2(150, 48))
+	addb.theme_type_variation = "Cyan"
+	ah.add_child(addb)
 	right.add_child(ah)
 	var sc := ScrollContainer.new()
 	sc.custom_minimum_size = Vector2(500, 430)
@@ -101,12 +103,13 @@ func _ready() -> void:
 	Net.hub_changed.connect(_refresh)
 	Net.friends_changed.connect(_refresh)
 	Net.info_received.connect(_on_info)
+	Net.party_changed.connect(_refresh)
 	Net.connect_hub()
 	_refresh()
 
 
 func _exit_tree() -> void:
-	for pair in [[Net.hub_changed, _refresh], [Net.friends_changed, _refresh], [Net.info_received, _on_info]]:
+	for pair in [[Net.hub_changed, _refresh], [Net.friends_changed, _refresh], [Net.info_received, _on_info], [Net.party_changed, _refresh]]:
 		if pair[0].is_connected(pair[1]):
 			pair[0].disconnect(pair[1])
 
@@ -133,7 +136,12 @@ func _btn(t: String, cb: Callable, sz := Vector2(0, 44)) -> Button:
 
 func _on_info(msg: String, extra: String) -> void:
 	var texts := {"request_sent": "%s にフレンド申請を送信しました", "friend_added": "%s がフレンドに追加されました",
-		"error_code_not_found": "プレイヤーが見つかりません", "error_self": "自分のコードは追加できません"}
+		"error_code_not_found": "プレイヤーが見つかりません", "error_self": "自分のコードは追加できません",
+		"party_invited": "%s をパーティに招待しました", "party_declined": "%s が招待をことわりました",
+		"error_friend_offline": "そのフレンドはオフラインです", "error_party_full": "パーティは5人までです",
+		"error_already_in_party": "すでにパーティに入っています"}
+	if not texts.has(msg):
+		return
 	var tpl: String = texts.get(msg, msg)
 	msg_label.text = tpl % extra if tpl.contains("%s") else tpl
 	Sfx.play(self, "ui_select")
@@ -167,21 +175,35 @@ func _refresh() -> void:
 			row.add_child(_btn("拒否", func(): Net.remove_friend(fid), Vector2(130, 44)))
 			list_box.add_child(row)
 	if Net.friends.is_empty() and Net.incoming.is_empty():
-		list_box.add_child(_label("フレンドはまだいません。\nフレンドコードを入力して追加できます。", 18, Color(0.7, 0.75, 0.85)))
+		list_box.add_child(_label("フレンドはまだいません。\nフレンドコードを入力して追加できます。", 17, UI.SUB))
 	var sorted := Net.friends.duplicate()
 	sorted.sort_custom(func(a, b): return int(a["online"]) > int(b["online"]))
 	for f in sorted:
 		var row := HBoxContainer.new()
 		var dot := "●" if f["online"] else "○"
 		var st := ("試合中" if f["room"] else "オンライン") if f["online"] else "オフライン"
+		var mate: bool = Net.in_party() and f.get("party") != null and str(f.get("party")) == Net.party_id
+		if mate:
+			st = "パーティ"
 		var nl := _label("%s %s  (%s)" % [dot, f["name"], st], 20, Color(0.4, 1.0, 0.6) if f["online"] else Color(0.6, 0.62, 0.7))
-		nl.custom_minimum_size = Vector2(300, 0)
+		nl.custom_minimum_size = Vector2(220, 0)
+		nl.clip_text = true
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(nl)
 		var fid: String = f["id"]
-		if f["online"] and f["room"]:
+		if f["online"] and not mate and Net.is_party_leader():
+			var pb := _btn("パーティ招待", func(): Net.party_invite(fid), Vector2(140, 44))
+			pb.theme_type_variation = "Cyan"
+			row.add_child(pb)
+		if f["online"] and f["room"] and not Net.in_party():
 			var room: String = f["room"]
-			row.add_child(_btn("参加", func(): menu.main.start_online(room), Vector2(90, 44)))
-		row.add_child(_btn("削除", func(): Net.remove_friend(fid), Vector2(90, 44)))
-		list_box.add_child(row)
+			row.add_child(_btn("参加", func(): menu.main.start_online(room), Vector2(80, 44)))
+		var db := _btn("削除", func(): Net.remove_friend(fid), Vector2(72, 44))
+		db.add_theme_color_override("font_color", UI.DIM)
+		row.add_child(db)
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", UI.card(Color(UI.PINK.r, UI.PINK.g, UI.PINK.b, 0.6) if mate else UI.LINE))
+		card.add_child(row)
+		list_box.add_child(card)
 	for f in Net.outgoing:
-		list_box.add_child(_label("%s ─ 申請中" % f["name"], 18, Color(0.7, 0.75, 0.85)))
+		list_box.add_child(_label("%s ─ 申請中" % f["name"], 17, UI.SUB))

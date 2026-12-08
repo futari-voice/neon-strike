@@ -28,11 +28,11 @@ func show_menu(online := false) -> void:
 		m.open_online()
 
 
-func start_online(room: String) -> void:
-	# 部屋に入って、メンバー表がとどいたら試合を始める
+func start_online(room: String, team := "", party := "") -> void:
+	# 部屋に入って、メンバー表がとどいたら試合を始める（パーティは同じチームに）
 	_clear()
 	_show_loading("接続中…")
-	Net.join_room(room, Settings.skins_string())
+	Net.join_room(room, Settings.skins_string(), team, party)
 	var t := 0.0
 	while Net.room_state != "in" and t < 10.0:
 		await get_tree().process_frame

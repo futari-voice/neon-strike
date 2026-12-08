@@ -1,6 +1,6 @@
 class_name Menu
 extends Node3D
-## ロビー：自分のキャラ・モードえらび・ロッカー（ラップ）・ケース・デイリークエスト・フレンド・せってい
+## ロビー：自分のキャラ・モードえらび・パーティ・ロッカー（ラップ）・ケース・デイリークエスト・フレンド・せってい
 
 const MODE_ORDER := ["2v2", "5v5", "rank2", "rank5"]
 const TILE_W := 132.0
@@ -83,6 +83,15 @@ var last_item := {}
 var set_btns := {}
 var online_ui: OnlineMenu
 var invite_popup: Control
+var party_bar: PanelContainer
+var party_lbl: Label
+var party_add_btn: Button
+var party_leave_btn: Button
+var party_popup: Control
+var party_list: VBoxContainer
+var pinv_popup: Control
+var party_slots: Array = []   # [{node, id, look, tag}]
+const PARTY_SLOTS := [Vector3(0.78, 0.1, -0.85), Vector3(-0.78, 0.1, -0.85), Vector3(1.42, 0.1, -1.7), Vector3(-1.42, 0.1, -1.7)]
 var ver_btn: Button
 var upd_popup: Control
 var upd_meter: Meter
@@ -91,33 +100,7 @@ var upd_btns: HBoxContainer
 
 
 static func make_theme() -> Theme:
-	if _theme != null:
-		return _theme
-	_theme = Theme.new()
-	_theme.default_font = Settings.font_ui
-	var n := StyleBoxFlat.new()
-	n.bg_color = Color(0.03, 0.04, 0.08, 0.78)
-	n.border_color = Color(0.0, 0.85, 1.0, 0.8)
-	n.set_border_width_all(2)
-	n.set_corner_radius_all(10)
-	n.set_content_margin_all(10)
-	var h := n.duplicate()
-	h.bg_color = Color(0.0, 0.35, 0.45, 0.85)
-	var p := n.duplicate()
-	p.bg_color = Color(0.9, 0.1, 0.55, 0.85)
-	p.border_color = Color(1.0, 0.4, 0.8)
-	var d := n.duplicate()
-	d.bg_color = Color(0.03, 0.03, 0.05, 0.6)
-	d.border_color = Color(0.3, 0.35, 0.4, 0.6)
-	_theme.set_stylebox("normal", "Button", n)
-	_theme.set_stylebox("hover", "Button", h)
-	_theme.set_stylebox("pressed", "Button", p)
-	_theme.set_stylebox("focus", "Button", h)
-	_theme.set_stylebox("disabled", "Button", d)
-	_theme.set_color("font_color", "Button", Color(0.92, 0.97, 1.0))
-	_theme.set_color("font_hover_color", "Button", Color.WHITE)
-	_theme.set_color("font_disabled_color", "Button", Color(0.5, 0.52, 0.58))
-	return _theme
+	return UI.theme()
 
 
 func _ready() -> void:
@@ -133,6 +116,10 @@ func _ready() -> void:
 	Net.invite_received.connect(_on_invite)
 	Net.matched.connect(_on_matched)
 	Net.hub_changed.connect(_on_hub_changed)
+	Net.party_changed.connect(_on_party_changed)
+	Net.party_invite_received.connect(_on_party_invite)
+	Net.info_received.connect(_on_net_info)
+	Net.friends_changed.connect(_refresh_party_popup)
 	Profile.changed.connect(_refresh_top)
 	Updater.found.connect(_on_update_found)
 	Updater.progress.connect(_on_update_progress)
@@ -140,11 +127,17 @@ func _ready() -> void:
 	Updater.ready_to_restart.connect(_on_update_ready)
 	if Net.has_server():
 		Net.connect_hub()
+	_on_party_changed()
+	if not Net.party_invites.is_empty():
+		var last: Dictionary = Net.party_invites[-1]
+		_on_party_invite(last["from"], last["party"])
 	Updater.check.call_deferred()
 
 
 func _exit_tree() -> void:
 	for pair in [[Net.invite_received, _on_invite], [Net.matched, _on_matched], [Net.hub_changed, _on_hub_changed],
+			[Net.party_changed, _on_party_changed], [Net.party_invite_received, _on_party_invite],
+			[Net.info_received, _on_net_info], [Net.friends_changed, _refresh_party_popup],
 			[Profile.changed, _refresh_top], [Updater.found, _on_update_found], [Updater.progress, _on_update_progress],
 			[Updater.failed, _on_update_failed], [Updater.ready_to_restart, _on_update_ready]]:
 		if pair[0].is_connected(pair[1]):
@@ -254,6 +247,13 @@ func _build_scene() -> void:
 	char_root.rotation.y = PI - 0.3
 	add_child(char_root)
 	_set_char_model(Settings.character)
+	# パーティのなかまが立つ場所（自分のうしろの左右）
+	for pos in PARTY_SLOTS:
+		var n := Node3D.new()
+		n.position = pos
+		n.rotation.y = PI - 0.15 * signf(pos.x)
+		add_child(n)
+		party_slots.append({"node": n, "id": "", "look": "", "model": null, "tag": null})
 
 	weapon_light = OmniLight3D.new()
 	weapon_light.position = Vector3(0.3, 1.7, 2.3)
@@ -310,6 +310,17 @@ func _build_ui() -> void:
 	root.theme = make_theme()
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(root)
+	# 画面のはしを暗くして、パネルの文字を読みやすく（まん中のキャラは明るいまま）
+	var side := UI.gradient_rect([[0.0, Color(0.01, 0.01, 0.03, 0.78)], [0.36, Color(0.01, 0.01, 0.03, 0.25)], [0.5, Color(0, 0, 0, 0)],
+		[0.64, Color(0.01, 0.01, 0.03, 0.25)], [1.0, Color(0.01, 0.01, 0.03, 0.78)]], false)
+	side.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(side)
+	var topg := UI.gradient_rect([[0.0, Color(0.01, 0.01, 0.03, 0.85)], [1.0, Color(0.01, 0.01, 0.03, 0.0)]], true)
+	_anchor(topg, 0, 0, 1, 0, 0, 0, 0, 120)
+	root.add_child(topg)
+	var botg := UI.gradient_rect([[0.0, Color(0.01, 0.01, 0.03, 0.0)], [1.0, Color(0.01, 0.01, 0.03, 0.92)]], true)
+	_anchor(botg, 0, 1, 1, 1, 0, -130, 0, 0)
+	root.add_child(botg)
 	_build_top()
 	_build_home()
 	_build_locker()
@@ -341,36 +352,56 @@ func _build_ui() -> void:
 
 
 func _build_top() -> void:
-	var logo := _lbl("NEON STRIKE", 34, CYAN, Settings.font_title)
+	var logo := _lbl("NEON STRIKE", 32, CYAN, Settings.font_title)
 	logo.add_theme_color_override("font_outline_color", Color(1.0, 0.1, 0.6))
 	logo.add_theme_constant_override("outline_size", 4)
-	_anchor(logo, 0, 0, 0, 0, 28, 16, 330, 64)
+	_anchor(logo, 0, 0, 0, 0, 28, 22, 330, 66)
 	root.add_child(logo)
+	# プレイヤーカード：レベルのバッジ＋名前＋XPのバー
+	var badge := PanelContainer.new()
+	badge.add_theme_stylebox_override("panel", UI.box(Color(0.0, 0.55, 0.65, 0.95), CYAN, 2, 8, 0.3, CYAN))
+	_anchor(badge, 0, 0, 0, 0, 340, 16, 404, 72)
+	root.add_child(badge)
+	level_lbl = _lbl("", 24, Color.WHITE, Settings.font_num)
+	level_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	level_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	badge.add_child(level_lbl)
+	var lv := _lbl("LV", 10, Color(0.8, 1.0, 1.0), Settings.font_num)
+	_anchor(lv, 0, 0, 0, 0, 346, 17, 380, 30)
+	root.add_child(lv)
 	name_lbl = _lbl("", 22, Color.WHITE)
-	_anchor(name_lbl, 0, 0, 0, 0, 340, 10, 700, 40)
+	_anchor(name_lbl, 0, 0, 0, 0, 416, 14, 760, 44)
 	root.add_child(name_lbl)
-	level_lbl = _lbl("", 22, CYAN, Settings.font_num)
-	_anchor(level_lbl, 0, 0, 0, 0, 340, 42, 420, 70)
-	root.add_child(level_lbl)
 	xp_meter = Meter.new()
 	xp_meter.color = CYAN
-	_anchor(xp_meter, 0, 0, 0, 0, 424, 50, 624, 62)
+	_anchor(xp_meter, 0, 0, 0, 0, 416, 50, 616, 60)
 	root.add_child(xp_meter)
-	xp_lbl = _lbl("", 15, Color(0.7, 0.8, 0.9), Settings.font_num)
-	_anchor(xp_lbl, 0, 0, 0, 0, 632, 44, 800, 68)
+	xp_lbl = _lbl("", 14, UI.SUB, Settings.font_num)
+	_anchor(xp_lbl, 0, 0, 0, 0, 626, 44, 800, 66)
 	root.add_child(xp_lbl)
 
+	# 右上：キーの数とランク（小さいチップにまとめる）
+	var chip := PanelContainer.new()
+	chip.add_theme_stylebox_override("panel", UI.box(Color(0.12, 0.09, 0.02, 0.9), Color(GOLD.r, GOLD.g, GOLD.b, 0.6), 1, 8))
+	_anchor(chip, 1, 0, 1, 0, -392, 22, -292, 64)
+	root.add_child(chip)
+	var kh := HBoxContainer.new()
+	kh.alignment = BoxContainer.ALIGNMENT_CENTER
+	kh.add_theme_constant_override("separation", 6)
+	chip.add_child(kh)
 	var ki := KeyIcon.new()
-	_anchor(ki, 1, 0, 1, 0, -560, 18, -524, 54)
-	root.add_child(ki)
-	keys_lbl = _lbl("", 26, GOLD, Settings.font_num)
-	_anchor(keys_lbl, 1, 0, 1, 0, -518, 16, -380, 56)
-	root.add_child(keys_lbl)
+	ki.custom_minimum_size = Vector2(30, 26)
+	kh.add_child(ki)
+	keys_lbl = _lbl("", 22, GOLD, Settings.font_num)
+	kh.add_child(keys_lbl)
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 2)
+	_anchor(rv, 1, 0, 1, 0, -280, 14, -28, 74)
+	root.add_child(rv)
 	for i in 2:
-		var rl := _lbl("", 19, Color.WHITE)
+		var rl := _lbl("", 17, Color.WHITE)
 		rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_anchor(rl, 1, 0, 1, 0, -370, 8 + i * 32, -28, 38 + i * 32)
-		root.add_child(rl)
+		rv.add_child(rl)
 		rank_lbls.append(rl)
 
 
@@ -380,7 +411,7 @@ func _build_home() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	lp.add_child(v)
-	v.add_child(_lbl("モード選択", 26, CYAN, Settings.font_head))
+	v.add_child(UI.heading("MODE SELECT", "モード選択", CYAN))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 10)
@@ -391,13 +422,17 @@ func _build_home() -> void:
 		b.custom_minimum_size = Vector2(197, 96)
 		b.pressed.connect(func():
 			Sfx.play(self, "ui_click")
+			if Net.in_party() and not Net.is_party_leader():
+				play_msg.text = "モードはパーティリーダーが選びます"
+				return
 			if not searching:
 				sel_mode = m
+				Net.set_party_mode(m)
 			_refresh_home())
 		var t := _lbl(Game.MODES[m]["name"], 28 if not Game.MODES[m]["ranked"] else 24, Color.WHITE, Settings.font_head)
 		_anchor(t, 0, 0, 1, 0, 12, 8, -8, 44)
 		b.add_child(t)
-		var sub := _lbl("", 15, Color(0.75, 0.85, 0.95))
+		var sub := _lbl("", 15, UI.SUB)
 		sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_anchor(sub, 0, 0, 1, 0, 12, 46, -8, 92)
 		b.add_child(sub)
@@ -405,12 +440,15 @@ func _build_home() -> void:
 		mode_cards[m] = {"btn": b, "title": t, "sub": sub}
 	var vh := HBoxContainer.new()
 	vh.add_theme_constant_override("separation", 10)
-	var vl := _lbl("対戦相手", 20, Color(0.8, 0.85, 0.95))
+	var vl := _lbl("対戦相手", 18, UI.SUB)
 	vl.custom_minimum_size = Vector2(70, 0)
 	vh.add_child(vl)
 	for i in 2:
 		var idx := i
 		var b := _btn(["ボット", "オンライン"][i], func():
+			if Net.in_party() and idx == 0:
+				play_msg.text = "パーティ中はオンライン対戦になります"
+				return
 			if not searching:
 				vs_online = idx
 			_refresh_home(), Vector2(162, 48), 20)
@@ -432,7 +470,8 @@ func _build_home() -> void:
 	oh.add_child(map_btn)
 	v.add_child(oh)
 	start_btn = _btn("", func(): _start(), Vector2(404, 76), 34)
-	start_btn.add_theme_font_override("font", Settings.font_head)
+	start_btn.add_theme_font_override("font", Settings.font_title)
+	start_btn.theme_type_variation = "Primary"
 	start_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(start_btn)
 	play_msg = _lbl("", 17, Color(1.0, 0.85, 0.45))
@@ -445,15 +484,16 @@ func _build_home() -> void:
 	var rv := VBoxContainer.new()
 	rv.add_theme_constant_override("separation", 8)
 	rp.add_child(rv)
-	rv.add_child(_lbl("デイリークエスト", 24, PINK, Settings.font_head))
-	quest_timer = _lbl("", 15, Color(0.7, 0.75, 0.85))
+	rv.add_child(UI.heading("DAILY QUESTS", "デイリークエスト", PINK))
+	quest_timer = _lbl("", 15, UI.SUB)
 	rv.add_child(quest_timer)
 	quest_box = VBoxContainer.new()
 	quest_box.add_theme_constant_override("separation", 8)
 	rv.add_child(quest_box)
-	reroll_lbl = _lbl("", 15, Color(0.7, 0.75, 0.85))
+	reroll_lbl = _lbl("", 15, UI.SUB)
 	rv.add_child(reroll_lbl)
-	pages["home"] = [lp, rp]
+	_build_party_bar()
+	pages["home"] = [lp, rp, party_bar]
 	_build_quests()
 
 
@@ -462,7 +502,7 @@ func _build_locker() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	lp.add_child(v)
-	v.add_child(_lbl("ロッカー", 26, CYAN, Settings.font_head))
+	v.add_child(UI.heading("LOCKER", "ロッカー", CYAN))
 	var mh := HBoxContainer.new()
 	mh.add_theme_constant_override("separation", 8)
 	for i in 2:
@@ -497,7 +537,7 @@ func _build_locker() -> void:
 	wrap_grid.add_theme_constant_override("h_separation", 6)
 	wrap_grid.add_theme_constant_override("v_separation", 6)
 	v.add_child(wrap_grid)
-	collect_lbl = _lbl("", 17, Color(0.8, 0.85, 0.95))
+	collect_lbl = _lbl("", 16, UI.SUB)
 	v.add_child(collect_lbl)
 
 	var info := VBoxContainer.new()
@@ -521,7 +561,9 @@ func _build_case() -> void:
 	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(box)
-	var title := _lbl("ネオンケース", 40, PINK, Settings.font_head)
+	var title := _lbl("ネオンケース", 40, Color.WHITE, Settings.font_head)
+	title.add_theme_color_override("font_outline_color", Color(PINK.r, PINK.g, PINK.b, 0.9))
+	title.add_theme_constant_override("outline_size", 6)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_anchor(title, 0.5, 0, 0.5, 0, -400, 84, 400, 136)
 	box.add_child(title)
@@ -546,7 +588,7 @@ func _build_case() -> void:
 	_anchor(marker, 0.5, 0, 0.5, 0, -2, 166, 2, 318)
 	marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(marker)
-	var odds := _lbl("排出率  レア 70%  /  エピック 24%  /  レジェンド 6%    キャラクター 25%（重複時は XP に変換）", 15, Color(0.7, 0.75, 0.85))
+	var odds := _lbl("排出率  レア 70%  /  エピック 24%  /  レジェンド 6%    キャラクター 25%（重複時は XP に変換）", 15, UI.SUB)
 	odds.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_anchor(odds, 0.5, 0, 0.5, 0, -480, 316, 480, 340)
 	box.add_child(odds)
@@ -561,8 +603,9 @@ func _build_case() -> void:
 	bh.add_theme_constant_override("separation", 16)
 	_anchor(bh, 0.5, 1, 0.5, 1, -400, -144, 400, -82)
 	box.add_child(bh)
-	open_btn = _btn("開封する（キー ×1）", func(): _open_case(), Vector2(300, 60), 24)
+	open_btn = _btn("開封する（キー ×1）", func(): _open_case(), Vector2(320, 64), 24)
 	open_btn.add_theme_font_override("font", Settings.font_head)
+	open_btn.theme_type_variation = "Primary"
 	open_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bh.add_child(open_btn)
 	equip_btn = _btn("装備する", func():
@@ -584,7 +627,7 @@ func _build_settings() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 7)
 	lp.add_child(v)
-	v.add_child(_lbl("設定", 26, CYAN, Settings.font_head))
+	v.add_child(UI.heading("SETTINGS", "設定", CYAN))
 	# 1行ずつ：左に名前、右に ◀ 値 ▶ や スライダー
 	set_btns["quality"] = _set_row(v, "画質", "choice", func(d):
 		Settings.quality = posmod(Settings.quality + d, 4))
@@ -600,7 +643,7 @@ func _build_settings() -> void:
 		Settings.apply_volume(), Vector3(0, 10, 1))
 	set_btns["assist"] = _set_row(v, "エイムアシスト", "choice", func(_d):
 		Settings.aim_assist = not Settings.aim_assist)
-	var help := _lbl("操作  WASD 移動 / マウス 視点 / 左クリック 射撃 / 右クリック エイム / R リロード / 1〜4 武器切替 / Shift ダッシュ / Ctrl しゃがみ / Esc ポーズ" if not Settings.is_mobile else "操作  左スティック 移動 / 右側スワイプ 視点 / ボタン 射撃", 14, Color(0.7, 0.75, 0.85))
+	var help := _lbl("操作  WASD 移動 / マウス 視点 / 左クリック 射撃 / 右クリック エイム / R リロード / 1〜4 武器切替 / Shift ダッシュ / Ctrl しゃがみ / Esc ポーズ" if not Settings.is_mobile else "操作  左スティック 移動 / 右側スワイプ 視点 / ボタン 射撃", 14, UI.SUB)
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help.custom_minimum_size = Vector2(404, 0)
 	v.add_child(help)
@@ -608,18 +651,28 @@ func _build_settings() -> void:
 
 
 func _build_nav() -> void:
+	var bar := ColorRect.new()
+	bar.color = Color(CYAN.r, CYAN.g, CYAN.b, 0.25)
+	_anchor(bar, 0, 1, 1, 1, 0, -74, 0, -73)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bar)
 	var nav := HBoxContainer.new()
 	nav.alignment = BoxContainer.ALIGNMENT_CENTER
-	nav.add_theme_constant_override("separation", 8)
-	_anchor(nav, 0.5, 1, 0.5, 1, -560, -70, 560, -12)
+	nav.add_theme_constant_override("separation", 4)
+	_anchor(nav, 0.5, 1, 0.5, 1, -560, -70, 560, -10)
 	root.add_child(nav)
 	var items := [["home", "プレイ"], ["locker", "ロッカー"], ["case", "ケース"], ["friends", "フレンド"], ["settings", "設定"]]
 	if not Settings.is_mobile:
 		items.append(["quit", "終了"])
 	for it in items:
 		var key: String = it[0]
-		var b := _btn(it[1], func(): _nav(key), Vector2(164, 56), 21)
+		var b := _btn(it[1], func(): _nav(key), Vector2(150 if key != "quit" else 110, 56), 21)
 		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.theme_type_variation = "Tab"
+		b.add_theme_font_override("font", Settings.font_head)
+		if key == "quit":
+			b.add_theme_font_size_override("font_size", 17)
+			b.add_theme_color_override("font_color", UI.DIM)
 		nav.add_child(b)
 		nav_btns[key] = b
 
@@ -665,6 +718,11 @@ func _update_view() -> void:
 	weapon_light.visible = not show_char
 	pivot.visible = not show_char
 	fov_target = 38.0 if show_char else 24.0
+	var party_view := page == "home" and Net.in_party()
+	if party_view:
+		fov_target = 42.0 if Net.party_members.size() <= 3 else 46.0
+	for sl in party_slots:
+		sl["node"].visible = party_view
 	pivot.position = Vector3(0.38, 1.02, 0) if page == "locker" else Vector3(0, 0.9, 0)
 	char_root.position.x = 0.45 if page == "locker" else 0.0
 	var cid := preview_char if preview_char != "" else Settings.character
@@ -676,41 +734,50 @@ func _refresh_top() -> void:
 	if name_lbl == null:
 		return
 	name_lbl.text = Net.my_name
-	level_lbl.text = "Lv %d" % Profile.level()
+	level_lbl.text = "%d" % Profile.level()
 	xp_meter.value = Profile.level_frac()
 	xp_lbl.text = "%d / %d XP" % [Profile.xp % Profile.XP_PER_LEVEL, Profile.XP_PER_LEVEL]
-	keys_lbl.text = "× %d" % Profile.keys
+	keys_lbl.text = "%d" % Profile.keys
 	for i in 2:
 		var m: String = ["rank2", "rank5"][i]
 		var r: Dictionary = Profile.rank_info(m)
-		rank_lbls[i].text = "%s ランク  %s" % [["2v2", "5v5"][i], r["name"]]
+		rank_lbls[i].text = "%s ランク   %s" % [["2v2", "5v5"][i], r["name"]]
 		rank_lbls[i].add_theme_color_override("font_color", r["color"])
 	var nq := Profile.claimable()
 	nav_btns["home"].text = "プレイ" + ("  ●" if nq > 0 else "")
 	nav_btns["case"].text = "ケース" + (" (%d)" % Profile.keys if Profile.keys > 0 else "")
 	for k in nav_btns:
-		nav_btns[k].add_theme_stylebox_override("normal", _style(PINK, Color(0.25, 0.03, 0.18, 0.9), 3) if k == page else make_theme().get_stylebox("normal", "Button"))
+		nav_btns[k].theme_type_variation = "TabActive" if k == page else "Tab"
 
 
 func _refresh_home() -> void:
 	if start_btn == null:
 		return
+	if Net.in_party() and not Net.is_party_leader() and Game.MODES.has(Net.party_mode):
+		sel_mode = Net.party_mode
 	var ranked: bool = Game.MODES[sel_mode]["ranked"]
 	for m in MODE_ORDER:
 		var c: Dictionary = mode_cards[m]
 		var sel: bool = m == sel_mode
 		var md: Dictionary = Game.MODES[m]
-		c["btn"].add_theme_stylebox_override("normal", _style(PINK if sel else CYAN.darkened(0.3), Color(0.22, 0.03, 0.16, 0.92) if sel else Color(0.03, 0.04, 0.08, 0.8), 3 if sel else 2))
+		c["btn"].theme_type_variation = "Selected" if sel else ""
 		if md["ranked"]:
 			var r: Dictionary = Profile.rank_info(m)
 			c["sub"].text = "%s\n%d RP" % [r["name"], r["rp"]]
 			c["sub"].add_theme_color_override("font_color", r["color"])
 		else:
 			c["sub"].text = "%d vs %d\n%dキル先取" % [md["team"], md["team"], md["limit"]]
-			c["sub"].add_theme_color_override("font_color", Color(0.75, 0.85, 0.95))
+			c["sub"].add_theme_color_override("font_color", UI.SUB)
 	for i in 2:
-		vs_btns[i].add_theme_stylebox_override("normal", _style(PINK, Color(0.22, 0.03, 0.16, 0.92), 3) if vs_online == i else make_theme().get_stylebox("normal", "Button"))
+		vs_btns[i].theme_type_variation = "Selected" if vs_online == i else ""
 	vs_btns[1].text = "オンライン" if Net.has_server() else "オンライン（停止中）"
+	var in_party := Net.in_party()
+	var follower := in_party and not Net.is_party_leader()
+	if in_party:
+		vs_online = 1
+		if follower and Game.MODES.has(Net.party_mode):
+			sel_mode = Net.party_mode
+	vs_btns[0].disabled = in_party
 	if ranked:
 		diff_btn.text = "敵の強さ：ランク連動"
 		diff_btn.disabled = true
@@ -724,7 +791,14 @@ func _refresh_home() -> void:
 		map_btn.text = "マップ：%s ▶" % ("ランダム" if sel_map == "random" else Maps.NAMES[sel_map])
 		map_btn.disabled = false
 	start_btn.text = "マッチング中…（キャンセル）" if searching else "PLAY  ▶"
-	start_btn.add_theme_font_size_override("font_size", 24 if searching else 34)
+	start_btn.add_theme_font_size_override("font_size", 22 if searching else 34)
+	start_btn.add_theme_font_override("font", Settings.font_head if searching else Settings.font_title)
+	start_btn.theme_type_variation = "" if searching or follower else "Primary"
+	if follower and not searching:
+		start_btn.text = "リーダーの開始を待っています"
+		start_btn.add_theme_font_size_override("font_size", 20)
+		start_btn.add_theme_font_override("font", Settings.font_head)
+	start_btn.disabled = follower and not searching
 	var hint := "ランクが上がるほど、対戦するボットが強くなります"
 	if not searching:
 		if ranked and vs_online == 0:
@@ -737,10 +811,10 @@ func _refresh_locker() -> void:
 	if wrap_grid == null:
 		return
 	for i in 2:
-		lmode_btns[i].add_theme_stylebox_override("normal", _style(PINK, Color(0.22, 0.03, 0.16, 0.92), 3) if (i == 0) == locker_char else make_theme().get_stylebox("normal", "Button"))
+		lmode_btns[i].theme_type_variation = "Selected" if (i == 0) == locker_char else ""
 	wtab_row.visible = not locker_char
 	for i in wtab_btns.size():
-		wtab_btns[i].add_theme_stylebox_override("normal", _style(PINK, Color(0.22, 0.03, 0.16, 0.92), 3) if i == view_idx else make_theme().get_stylebox("normal", "Button"))
+		wtab_btns[i].theme_type_variation = "Selected" if i == view_idx else ""
 	for c in wrap_grid.get_children():
 		wrap_grid.remove_child(c)
 		c.queue_free()
@@ -815,13 +889,12 @@ func _build_quests() -> void:
 		var q: Dictionary = Profile.quests[i]
 		var done: bool = int(q["prog"]) >= int(q["goal"])
 		var claimed: bool = q["claimed"]
-		var border := Color(0.35, 0.38, 0.45) if claimed else (GOLD if done else CYAN.darkened(0.3))
 		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", _style(border, Color(0.03, 0.04, 0.08, 0.85), 2))
+		card.add_theme_stylebox_override("panel", UI.selected(GOLD) if done and not claimed else UI.card())
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 4)
 		card.add_child(v)
-		var tl := _lbl(q["text"], 19, Color(0.6, 0.62, 0.68) if claimed else Color.WHITE)
+		var tl := _lbl(q["text"], 18, UI.DIM if claimed else Color.WHITE)
 		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		tl.custom_minimum_size = Vector2(340, 0)
 		v.add_child(tl)
@@ -833,7 +906,7 @@ func _build_quests() -> void:
 		mt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		mt.value = float(q["prog"]) / maxf(1.0, float(q["goal"]))
 		ph.add_child(mt)
-		ph.add_child(_lbl("%d / %d" % [q["prog"], q["goal"]], 16, Color(0.8, 0.85, 0.95), Settings.font_num))
+		ph.add_child(_lbl("%d / %d" % [q["prog"], q["goal"]], 15, UI.SUB, Settings.font_num))
 		v.add_child(ph)
 		var rh := HBoxContainer.new()
 		var rl := _lbl("キー×%d   +%d XP" % [Profile.QUEST_REWARD_KEYS, Profile.QUEST_REWARD_XP], 16, GOLD)
@@ -841,11 +914,11 @@ func _build_quests() -> void:
 		rh.add_child(rl)
 		var idx := i
 		if claimed:
-			rh.add_child(_lbl("受取済み", 16, Color(0.55, 0.58, 0.65)))
+			rh.add_child(_lbl("受取済み", 16, UI.DIM))
 		elif done:
 			var cb := _btn("受け取る", func(): _claim(idx), Vector2(120, 40), 18)
 			cb.alignment = HORIZONTAL_ALIGNMENT_CENTER
-			cb.add_theme_stylebox_override("normal", _style(GOLD, Color(0.4, 0.25, 0.02, 0.95), 3))
+			cb.theme_type_variation = "Gold"
 			rh.add_child(cb)
 		elif Profile.rerolls > 0:
 			var rb := _btn("交換", func():
@@ -974,6 +1047,11 @@ func _start() -> void:
 		_refresh_home()
 		return
 	Sfx.play(self, "ui_select")
+	if Net.in_party():
+		if not Net.is_party_leader():
+			play_msg.text = "パーティリーダーが開始するまで待ってください"
+			return
+		vs_online = 1
 	if vs_online == 1:
 		if not Net.has_server():
 			play_msg.text = "オンライン対戦は現在利用できません。ボット戦でプレイできます"
@@ -1001,10 +1079,13 @@ func _on_hub_changed() -> void:
 		play_msg.text = "サーバーに接続できません。再接続中…"
 
 
-func _on_matched(room: String) -> void:
-	if searching:
+func _on_matched(room: String, team: String, party: String) -> void:
+	# 自分でさがしたとき、またはパーティのリーダーが始めたとき
+	if searching or (party != "" and party == Net.party_id):
 		searching = false
-		main.start_online(room)
+		wait_hub = false
+		Sfx.play(self, "go")
+		main.start_online(room, team, party)
 
 
 func open_online() -> void:
@@ -1043,6 +1124,239 @@ func _on_invite(from_name: String, room: String) -> void:
 	v.add_child(h)
 	ui_layer.add_child(p)
 	invite_popup = p
+
+
+# ============================================================ パーティ
+func _build_party_bar() -> void:
+	# キャラの下：パーティの人数・招待・抜ける
+	party_bar = PanelContainer.new()
+	party_bar.add_theme_stylebox_override("panel", UI.box(UI.PANEL, Color(PINK.r, PINK.g, PINK.b, 0.7), 1, 10))
+	_anchor(party_bar, 0, 1, 1, 1, 478, -152, -442, -96)
+	root.add_child(party_bar)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	party_bar.add_child(h)
+	party_lbl = _lbl("", 17, Color.WHITE)
+	party_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	party_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(party_lbl)
+	party_add_btn = _btn("＋ 招待", func(): _open_party_popup(), Vector2(86, 36), 16)
+	party_add_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	h.add_child(party_add_btn)
+	party_leave_btn = _btn("抜ける", func(): Net.party_leave(), Vector2(70, 36), 16)
+	party_leave_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	h.add_child(party_leave_btn)
+
+
+func _on_party_changed() -> void:
+	if party_bar == null:
+		return
+	if searching and not Net.is_party_leader():
+		searching = false
+	var n := Net.party_members.size() if Net.in_party() else 1
+	party_lbl.text = "パーティ  %d / 5" % n
+	if Net.in_party():
+		party_lbl.text += "  ★" if Net.is_party_leader() else ""
+	party_leave_btn.visible = Net.in_party()
+	party_add_btn.text = "＋ 招待" if Net.is_party_leader() else "メンバー"
+	_refresh_party_models()
+	_refresh_party_popup()
+	_update_view()
+	_refresh_home()
+
+
+func _refresh_party_models() -> void:
+	var others := Net.party_others() if Net.in_party() else []
+	for i in party_slots.size():
+		var sl: Dictionary = party_slots[i]
+		var want: Dictionary = others[i] if i < others.size() else {}
+		var id: String = want.get("id", "")
+		var look: String = Chars.valid(str(want.get("look", ""))) if id != "" else ""
+		if id != sl["id"] or look != sl["look"]:
+			if sl["model"] != null:
+				sl["model"].queue_free()
+				sl["model"] = null
+			if sl["tag"] != null:
+				sl["tag"].queue_free()
+				sl["tag"] = null
+			sl["id"] = id
+			sl["look"] = look
+			if id != "":
+				var mdl := Chars.make(look)
+				sl["node"].add_child(mdl)
+				Mats.apply_bot(mdl, "blue", false)
+				mdl.relax()
+				sl["model"] = mdl
+				var tag := Label3D.new()
+				tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+				tag.font = Settings.font_ui
+				tag.font_size = 30
+				tag.outline_size = 8
+				tag.pixel_size = 0.004
+				tag.position = Vector3(0, 2.02, 0)
+				tag.no_depth_test = true
+				sl["node"].add_child(tag)
+				sl["tag"] = tag
+		if sl["tag"] != null:
+			var st := ""
+			if not want.get("online", true):
+				st = "\nオフライン"
+			elif want.get("room") != null:
+				st = "\n試合中"
+			sl["tag"].text = ("★ " if want.get("leader", false) else "") + str(want.get("name", "")) + st
+			sl["tag"].modulate = Color(1.0, 0.85, 0.3) if want.get("leader", false) else Color.WHITE
+			if not want.get("online", true):
+				sl["tag"].modulate = Color(0.6, 0.6, 0.65)
+
+
+func _open_party_popup() -> void:
+	if party_popup != null:
+		party_popup.queue_free()
+	if Net.has_server():
+		Net.connect_hub()
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _style(PINK, Color(0.03, 0.02, 0.07, 0.97), 3))
+	p.theme = make_theme()
+	_anchor(p, 0.5, 0.5, 0.5, 0.5, -300, -270, 300, 250)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	v.add_child(UI.heading("PARTY", "パーティ", PINK))
+	var tip := _lbl("フレンドを招待して、いっしょにオンライン対戦。リーダーが PLAY を押すと、全員が同じチームで試合に入ります。", 15, Color(0.75, 0.85, 0.95))
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip.custom_minimum_size = Vector2(560, 0)
+	v.add_child(tip)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(560, 330)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	party_list = VBoxContainer.new()
+	party_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	party_list.add_theme_constant_override("separation", 6)
+	sc.add_child(party_list)
+	var close := _btn("閉じる", func():
+		p.queue_free()
+		party_popup = null
+		party_list = null, Vector2(560, 48), 20)
+	close.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(close)
+	ui_layer.add_child(p)
+	party_popup = p
+	_refresh_party_popup()
+
+
+func _refresh_party_popup() -> void:
+	if party_list == null or not is_instance_valid(party_list):
+		return
+	for c in party_list.get_children():
+		c.queue_free()
+	if Net.hub_state != "online":
+		party_list.add_child(_lbl("サーバーに接続中…" if Net.has_server() else "オンラインは現在利用できません", 18, Color(1.0, 0.6, 0.4)))
+		return
+	party_list.add_child(_lbl("メンバー", 18, CYAN))
+	var members: Array = Net.party_members if Net.in_party() else [{"id": Net.my_id, "name": Net.my_name, "online": true, "leader": true}]
+	var leader := Net.is_party_leader()
+	var in_ids := []
+	for m in members:
+		in_ids.append(m["id"])
+		var row := HBoxContainer.new()
+		var me: bool = m["id"] == Net.my_id
+		var st := "" if m.get("online", true) else "（オフライン）"
+		if m.get("room") != null and m.get("online", true):
+			st = "（試合中）"
+		var nl := _lbl("%s%s%s%s" % ["★ " if m.get("leader", false) else "　 ", m["name"], "（あなた）" if me else "", st], 20, GOLD if m.get("leader", false) else Color.WHITE)
+		nl.custom_minimum_size = Vector2(440, 40)
+		nl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(nl)
+		if leader and not me and Net.in_party():
+			var mid: String = m["id"]
+			var kb := _btn("外す", func(): Net.party_kick(mid), Vector2(100, 40), 17)
+			kb.alignment = HORIZONTAL_ALIGNMENT_CENTER
+			row.add_child(kb)
+		party_list.add_child(row)
+	if Net.in_party() and not leader:
+		party_list.add_child(_lbl("招待とスタートはリーダーが行います", 16, Color(0.7, 0.75, 0.85)))
+	party_list.add_child(_lbl("フレンドを招待", 18, PINK))
+	var cand := []
+	for f in Net.friends:
+		if not in_ids.has(f["id"]):
+			cand.append(f)
+	cand.sort_custom(func(a, b): return int(a["online"]) > int(b["online"]))
+	if cand.is_empty():
+		var e := _lbl("招待できるフレンドがいません。\n「フレンド」画面でフレンドコードを追加しましょう。", 16, Color(0.7, 0.75, 0.85))
+		party_list.add_child(e)
+	for f in cand:
+		var row := HBoxContainer.new()
+		var on: bool = f["online"]
+		var nl := _lbl(("● " if on else "○ ") + str(f["name"]) + ("" if on else "（オフライン）"), 19, Color(0.4, 1.0, 0.6) if on else Color(0.55, 0.58, 0.65))
+		nl.custom_minimum_size = Vector2(440, 40)
+		nl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(nl)
+		var fid: String = f["id"]
+		var ib := _btn("招待", func(): Net.party_invite(fid), Vector2(100, 40), 17)
+		ib.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ib.disabled = not on or (Net.in_party() and not leader) or Net.party_members.size() >= 5
+		row.add_child(ib)
+		party_list.add_child(row)
+
+
+func _on_party_invite(from_name: String, pid: String) -> void:
+	if pinv_popup != null:
+		pinv_popup.queue_free()
+	Sfx.play(self, "ui_select")
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _style(PINK, Color(0.05, 0.02, 0.1, 0.96), 3))
+	p.theme = make_theme()
+	_anchor(p, 0.5, 0, 0.5, 0, -290, 140, 290, 280)
+	var v := VBoxContainer.new()
+	p.add_child(v)
+	v.add_child(_lbl("%s からパーティに招待されました" % from_name, 22, Color.WHITE))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	var yes := _btn("参加する", func():
+		Net.party_join(pid)
+		p.queue_free()
+		pinv_popup = null, Vector2(270, 50))
+	yes.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	h.add_child(yes)
+	var no := _btn("ことわる", func():
+		Net.party_decline(pid)
+		p.queue_free()
+		pinv_popup = null, Vector2(270, 50))
+	no.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	h.add_child(no)
+	v.add_child(h)
+	ui_layer.add_child(p)
+	pinv_popup = p
+
+
+func _on_net_info(msg: String, extra: String) -> void:
+	var texts := {
+		"party_invited": "%s をパーティに招待しました",
+		"party_declined": "%s が招待をことわりました",
+		"party_kicked": "パーティから外されました",
+		"error_not_leader": "スタートできるのはパーティリーダーだけです",
+		"error_party_too_big": "このモードはパーティ %s 人までです",
+		"error_member_offline": "オフラインのメンバーがいます",
+		"error_member_busy": "%s が試合中です。終わるまで待ってください",
+		"error_friend_offline": "そのフレンドはオフラインです",
+		"error_party_full": "パーティは5人までです",
+		"error_invite_expired": "招待の期限が切れました",
+		"error_already_in_party": "すでにパーティに入っています",
+		"error_not_friend": "フレンドだけ招待できます",
+	}
+	if not texts.has(msg):
+		return
+	var tpl: String = texts[msg]
+	var t := tpl % extra if tpl.contains("%s") else tpl
+	if msg.begins_with("error_") and searching:
+		searching = false
+		wait_hub = false
+		_refresh_home()
+	if play_msg != null and (msg.begins_with("error_not") or msg.begins_with("error_party_too") or msg.begins_with("error_member")):
+		play_msg.text = t
+	else:
+		_toast(t)
 
 
 # ============================================================ アップデート
@@ -1183,7 +1497,7 @@ func _cycle_vol(prop: String) -> void:
 
 func _set_row(parent: Control, title: String, kind: String, cb: Callable, rng := Vector3.ZERO) -> Dictionary:
 	var row := PanelContainer.new()
-	row.add_theme_stylebox_override("panel", _style(Color(0.0, 0.9, 1.0, 0.35), Color(0.02, 0.03, 0.08, 0.75), 1))
+	row.add_theme_stylebox_override("panel", UI.card())
 	row.custom_minimum_size = Vector2(404, 46)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 6)
@@ -1241,11 +1555,11 @@ func _set_row(parent: Control, title: String, kind: String, cb: Callable, rng :=
 
 func _side_panel(left: bool) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", _style(Color(0.0, 0.85, 1.0, 0.45), Color(0.015, 0.02, 0.05, 0.82), 2))
+	p.add_theme_stylebox_override("panel", UI.panel(CYAN if left else PINK))
 	if left:
-		_anchor(p, 0, 0, 0, 1, 28, 92, 468, -84)
+		_anchor(p, 0, 0, 0, 1, 28, 96, 468, -92)
 	else:
-		_anchor(p, 1, 0, 1, 1, -432, 92, -28, -84)
+		_anchor(p, 1, 0, 1, 1, -432, 96, -28, -92)
 	root.add_child(p)
 	return p
 
@@ -1289,13 +1603,11 @@ func _strip_visible(v: bool) -> void:
 
 
 func _style(border: Color, bg: Color, w := 2) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(w)
-	sb.set_corner_radius_all(10)
-	sb.set_content_margin_all(10)
-	return sb
+	# 角を切ったパネル。背景はこいめ、太い線（えらばれている）は光らせる
+	var b := Color(bg.r, bg.g, bg.b, maxf(bg.a, 0.92))
+	if w >= 3:
+		return UI.box(b, border, 2, 10, 0.3, border)
+	return UI.box(b, Color(border.r, border.g, border.b, border.a * 0.8), 1 if w <= 1 else 2, 10)
 
 
 func _anchor(c: Control, al: float, at: float, ar: float, ab: float, ol: float, ot: float, orr: float, ob: float) -> void:
@@ -1346,8 +1658,12 @@ class Meter extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.6))
-		draw_rect(Rect2(Vector2(2, 2), Vector2((size.x - 4) * clampf(value, 0.0, 1.0), size.y - 4)), color)
+		# うすい みぞ ＋ 色のバー ＋ 先の光
+		draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.08))
+		var w := (size.x) * clampf(value, 0.0, 1.0)
+		if w > 0.5:
+			draw_rect(Rect2(Vector2.ZERO, Vector2(w, size.y)), Color(color.r, color.g, color.b, 0.9))
+			draw_rect(Rect2(Vector2(maxf(0.0, w - 3.0), 0), Vector2(minf(3.0, w), size.y)), color.lightened(0.6))
 
 
 class KeyIcon extends Control:
