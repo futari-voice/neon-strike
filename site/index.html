@@ -20,7 +20,8 @@
 :root{
   --bg:#05060d;--panel:#0b0f1e;--line:rgba(0,229,255,.28);
   --cyan:#00e5ff;--pink:#ff4dbf;--gold:#ffd14d;--green:#3ef0a0;
-  --text:#e9f2ff;--dim:#93a0b8;
+  --text:#eef5ff;--dim:#a6b3c9;
+  --cut:polygon(16px 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%,0 16px);
   --jp:"MPlus","Hiragino Sans","Hiragino Kaku Gothic ProN","Meiryo","Noto Sans JP",sans-serif;
   --head:"Dela","MPlus","Hiragino Sans","Meiryo",sans-serif;
 }
@@ -40,23 +41,32 @@ img{display:block;max-width:100%}
 
 /* ---------- いちばん上 ---------- */
 .hero{position:relative;min-height:100svh;display:grid;place-items:center;padding:110px 0 70px;isolation:isolate}
-.hero .bg{position:absolute;inset:0;z-index:-2;background:url(img/city.webp) center/cover no-repeat;filter:saturate(1.15)}
+.hero .bg{position:absolute;inset:0;z-index:-2;background:url(img/harbor.webp) center/cover no-repeat;filter:saturate(1.15) blur(2px)}
 .hero::before{content:"";position:absolute;inset:0;z-index:-1;background:
   radial-gradient(ellipse at 50% 38%,#05060d55 0%,#05060dcc 55%,#05060d 92%),
   linear-gradient(#05060d00 60%,#05060d)}
 .hero::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.25;
   background:repeating-linear-gradient(0deg,#000 0 2px,transparent 2px 4px)}
-.hero-in{text-align:center;width:min(980px,92vw)}
+.hero-in{width:min(1180px,92vw);display:grid;grid-template-columns:1.05fr 1fr;gap:48px;align-items:center}
+.hero-text{text-align:left}
+.hero-shot{position:relative;margin:0;transform:perspective(1400px) rotateY(-9deg) rotateX(2deg);filter:drop-shadow(0 0 28px #00e5ff55) drop-shadow(0 30px 50px #000)}
+.hero-shot img{width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;clip-path:var(--cut)}
+.hero-shot::after{content:"";position:absolute;inset:0;clip-path:var(--cut);box-shadow:inset 0 0 0 2px #00e5ff99;pointer-events:none}
+.hero-shot figcaption{position:absolute;left:18px;bottom:-30px;font:900 12px "Orbitron",sans-serif;letter-spacing:.25em;color:var(--dim)}
 .kicker{display:inline-block;font:800 14px var(--jp);letter-spacing:.2em;color:var(--pink);border:1px solid #ff4dbf66;padding:4px 14px;border-radius:999px;background:#ff4dbf14}
-h1{margin:18px 0 6px;font:900 clamp(46px,10.5vw,124px)/.95 "Orbitron",sans-serif;letter-spacing:.04em;color:var(--cyan);
+h1{margin:18px 0 6px;font:900 clamp(46px,7vw,104px)/.95 "Orbitron",sans-serif;letter-spacing:.04em;color:var(--cyan);
   text-shadow:0 0 0 #000,3px 3px 0 var(--pink),0 0 28px #00e5ffaa,0 0 70px #ff4dbf66}
-.tag{margin:18px auto 30px;font:400 clamp(18px,2.6vw,26px)/1.5 var(--head);text-shadow:0 2px 12px #000}
+.tag{margin:18px 0 30px;font:400 clamp(18px,2.2vw,26px)/1.5 var(--head);text-shadow:0 2px 12px #000;text-wrap:balance}
 
-.dl{display:flex;gap:16px;justify-content:center;flex-wrap:wrap}
+.dl{display:flex;flex-direction:column;gap:14px;align-items:stretch;max-width:460px}
 .btn{--c:var(--cyan);position:relative;display:flex;align-items:center;gap:14px;min-width:300px;padding:16px 24px;border-radius:16px;text-decoration:none;color:var(--text);
   background:#0b0f1ecc;border:2px solid color-mix(in srgb,var(--c) 70%,transparent);backdrop-filter:blur(6px);transition:transform .15s,box-shadow .15s}
 .btn:hover{transform:translateY(-2px);box-shadow:0 0 0 1px var(--c),0 10px 40px color-mix(in srgb,var(--c) 40%,transparent)}
-.btn.main{background:linear-gradient(135deg,color-mix(in srgb,var(--c) 30%,#0b0f1e),#0b0f1e);box-shadow:0 0 30px color-mix(in srgb,var(--c) 45%,transparent)}
+.btn.main{background:linear-gradient(120deg,var(--c),color-mix(in srgb,var(--c) 70%,#ffffff));border-color:transparent;color:#03141a;box-shadow:0 0 34px color-mix(in srgb,var(--c) 55%,transparent)}
+.btn.main svg{color:#03141a}
+.btn.main small{color:#03141acc}
+.btn.main .rec{background:#03141a;color:var(--c)}
+.btn:focus-visible{outline:3px solid #fff;outline-offset:3px}
 .btn.and{--c:var(--green)}
 .btn svg{flex:none;width:40px;height:40px;color:var(--c)}
 .btn b{display:block;font:800 21px/1.25 var(--jp)}
@@ -64,24 +74,26 @@ h1{margin:18px 0 6px;font:900 clamp(46px,10.5vw,124px)/.95 "Orbitron",sans-serif
 .btn .rec{position:absolute;top:-11px;right:14px;font:800 11px/1 var(--jp);padding:5px 9px;border-radius:999px;background:var(--c);color:#04121a;display:none}
 .btn.main .rec{display:block}
 
-.ver{display:inline-flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 10px;margin-top:22px;padding:8px 16px;border-radius:999px;background:#0b0f1ecc;border:1px solid var(--line);font:800 14px var(--jp)}
+.ver{display:inline-flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 10px;margin-top:20px;padding:8px 16px;border-radius:999px;background:#0b0f1ecc;border:1px solid var(--line);font:800 14px var(--jp)}
 .ver i{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);animation:pulse 1.6s infinite}
 .ver span{color:var(--dim)}
 .ver span::before{content:"・";margin-right:8px}
 @keyframes pulse{50%{opacity:.35}}
-.note{margin-top:12px;color:var(--dim);font-size:14px}
-.ios{display:none;margin:14px auto 0;max-width:520px;padding:10px 14px;border-radius:12px;background:#ffd14d1a;border:1px solid #ffd14d55;color:var(--gold);font:800 14px var(--jp)}
+.note{margin-top:12px;color:var(--dim);font-size:14px;text-wrap:balance}
+.ios{display:none;margin:14px 0 0;max-width:460px;padding:10px 14px;border-radius:12px;background:#ffd14d1a;border:1px solid #ffd14d55;color:var(--gold);font:800 14px var(--jp)}
 
 /* ---------- 見出し ---------- */
 section{padding:90px 0}
 .h{text-align:center;margin-bottom:38px}
 .h small{display:block;font:900 13px "Orbitron",sans-serif;letter-spacing:.3em;color:var(--pink)}
-.h h2{margin:6px 0 0;font:400 clamp(28px,4vw,40px)/1.3 var(--head)}
-.h p{margin:10px 0 0;color:var(--dim)}
+.h h2{margin:6px 0 0;font:400 clamp(28px,4vw,40px)/1.3 var(--head);text-wrap:balance}
+.h p{margin:10px 0 0;color:var(--dim);text-wrap:balance}
 
 /* ---------- 写真 ---------- */
 .maps{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
-.shot{position:relative;margin:0;border-radius:14px;overflow:hidden;border:1px solid var(--line);cursor:zoom-in;background:#000}
+.shot{position:relative;margin:0;overflow:hidden;cursor:zoom-in;background:#000;clip-path:var(--cut)}
+.shot::after{content:"";position:absolute;inset:0;clip-path:var(--cut);box-shadow:inset 0 0 0 1px var(--line);pointer-events:none;transition:box-shadow .2s}
+.shot:hover::after{box-shadow:inset 0 0 0 2px var(--cyan)}
 .shot img{aspect-ratio:16/9;object-fit:cover;width:100%;height:auto;transition:transform .4s}
 .shot:hover img{transform:scale(1.04)}
 .shot figcaption{position:absolute;left:0;right:0;bottom:0;padding:26px 16px 12px;background:linear-gradient(#0000,#000c);display:flex;align-items:baseline;gap:10px}
@@ -91,11 +103,11 @@ section{padding:90px 0}
 
 /* ---------- とくちょう ---------- */
 .feats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
-.card{padding:20px 18px;border-radius:16px;background:linear-gradient(160deg,#0f1530,#0a0d1a);border:1px solid #ffffff12;position:relative;overflow:hidden}
+.card{padding:20px 18px;background:linear-gradient(160deg,#0f1530,#0a0d1a);position:relative;overflow:hidden;clip-path:var(--cut)}
 .card::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--c,var(--cyan));box-shadow:0 0 14px var(--c,var(--cyan))}
 .card .n{font:900 34px/1 "Orbitron",sans-serif;color:var(--c,var(--cyan))}
 .card h3{margin:10px 0 6px;font:800 18px/1.4 var(--jp)}
-.card p{margin:0;color:var(--dim);font-size:14px;line-height:1.7}
+.card p{margin:0;color:var(--dim);font-size:14.5px;line-height:1.7}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .chips span{font:800 12px var(--jp);padding:3px 9px;border-radius:999px;background:#ffffff10;color:#cfd8ea}
 
@@ -138,6 +150,13 @@ footer .logo{font:900 22px "Orbitron",sans-serif;color:var(--cyan);margin-bottom
 .lb.on{display:grid}
 .lb img{max-height:90vh;border-radius:12px;border:1px solid var(--line)}
 
+@media (max-width:980px){
+  .hero-in{grid-template-columns:1fr;gap:34px;text-align:center}
+  .hero-text{text-align:center}
+  .tag{margin-left:auto;margin-right:auto}
+  .dl,.ios{margin-left:auto;margin-right:auto}
+  .hero-shot{transform:none;max-width:640px;margin:0 auto}
+}
 @media (max-width:900px){
   .feats{grid-template-columns:repeat(2,1fr)}
   .flow{grid-template-columns:1fr}.flow .ar{transform:rotate(90deg);justify-self:center}
@@ -151,8 +170,10 @@ footer .logo{font:900 22px "Orbitron",sans-serif;color:var(--cyan);margin-bottom
   .ver{font-size:13px;border-radius:14px}
   .ver span::before{content:none}
   .item{grid-template-columns:1fr;gap:4px}
+  .hero{padding-top:90px}
   section{padding:64px 0}
 }
+@media (max-width:480px){.feats{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
 </style>
 </head>
@@ -173,6 +194,7 @@ footer .logo{font:900 22px "Orbitron",sans-serif;color:var(--cyan);margin-bottom
 <section class="hero" id="top">
   <div class="bg" role="img" aria-label="ネオンシティでの戦闘画面"></div>
   <div class="hero-in">
+   <div class="hero-text">
     <span class="kicker">FREE TO PLAY</span>
     <h1>NEON STRIKE</h1>
     <p class="tag">ネオン街で撃ち合う、<br>2v2・5v5 のチーム対戦FPS</p>
@@ -192,7 +214,9 @@ footer .logo{font:900 22px "Orbitron",sans-serif;color:var(--cyan);margin-bottom
 
     <div class="ver" id="ver"><i></i><b id="ver-num">最新版</b><span id="ver-date">自動アップデート対応</span></div>
     <p class="ios" id="ios">iPhone / iPad には未対応です。Windows か Android でプレイしてください。</p>
-    <p class="note">オフラインのボット戦も、フレンドとのオンライン対戦も</p>
+    <p class="note">オフラインのボット戦も、フレンドとのパーティ対戦も</p>
+   </div>
+   <figure class="hero-shot"><img src="img/city.webp" alt="ネオンシティでの戦闘画面" width="1280" height="720"><figcaption>IN-GAME · NEON CITY</figcaption></figure>
   </div>
 </section>
 
@@ -222,7 +246,7 @@ footer .logo{font:900 22px "Orbitron",sans-serif;color:var(--cyan);margin-bottom
       <div class="card" style="--c:var(--green)"><div class="n">4</div><h3>マップ</h3><p>ネオン街・港・雪の基地・遺跡。ランダム選択にも対応。</p></div>
       <div class="card" style="--c:var(--gold)"><div class="n">50</div><h3>ケースとスキン</h3><p>キーでケースを開封すると、武器スキンやキャラクターがランダムで手に入ります。</p></div>
       <div class="card"><div class="n">3</div><h3>デイリークエスト</h3><p>毎日3つのクエスト。達成するとキーと経験値を獲得。</p></div>
-      <div class="card" style="--c:var(--pink)"><div class="n">VS</div><h3>オンライン</h3><p>フレンドコードでフレンドを招待して対戦。</p></div>
+      <div class="card" style="--c:var(--pink)"><div class="n">5</div><h3>パーティ</h3><p>フレンドを最大5人のパーティに招待。リーダーがスタートすると、全員同じチームで対戦。</p></div>
       <div class="card" style="--c:var(--green)"><div class="n">AI</div><h3>ボット戦</h3><p>オフラインでもプレイ可能。難易度はイージー / ノーマル / ハード。</p></div>
     </div>
   </div>
